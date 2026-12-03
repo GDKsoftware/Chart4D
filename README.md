@@ -1,6 +1,6 @@
-<img src="assets/logo.png" align="right" width="128" alt="Chart4D logo">
-
 # Chart4D
+
+<img src="assets/logo.png" align="right" width="128" alt="Chart4D logo">
 
 Publication-ready editorial charts for Delphi, VCL and FireMonkey.
 
