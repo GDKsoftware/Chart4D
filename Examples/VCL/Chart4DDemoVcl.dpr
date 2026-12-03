@@ -29,6 +29,10 @@ uses
   Chart4D.Canvas.Interfaces in '..\..\Source\Chart4D.Canvas.Interfaces.pas',
   Chart4D.Plot in '..\..\Source\Chart4D.Plot.pas',
   Chart4D.Renderer in '..\..\Source\Chart4D.Renderer.pas',
+  Chart4D.Tooltip in '..\..\Source\Chart4D.Tooltip.pas',
+  Chart4D.Hover in '..\..\Source\Chart4D.Hover.pas',
+  Chart4D.Preview in '..\..\Source\Chart4D.Preview.pas',
+  Chart4D.View in '..\..\Source\Chart4D.View.pas',
   Chart4D.VCL in '..\..\Source\VCL\Chart4D.VCL.pas',
   Chart4DDemo.Catalog in '..\Common\Chart4DDemo.Catalog.pas',
   Chart4DDemoVcl.Form.Main in 'Chart4DDemoVcl.Form.Main.pas';

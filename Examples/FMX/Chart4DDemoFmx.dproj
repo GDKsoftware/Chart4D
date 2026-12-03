@@ -180,6 +180,10 @@
         <DCCReference Include="..\..\Source\Chart4D.Canvas.Interfaces.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Plot.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Renderer.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Tooltip.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Hover.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Preview.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.View.pas"/>
         <DCCReference Include="..\..\Source\FMX\Chart4D.FMX.pas"/>
         <DCCReference Include="..\Common\Chart4DDemo.Catalog.pas"/>
         <DCCReference Include="Chart4DDemoFmx.MainForm.pas"/>
