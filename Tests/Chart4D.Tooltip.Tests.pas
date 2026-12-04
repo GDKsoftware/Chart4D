@@ -75,6 +75,15 @@ type
     procedure Draw_InfoWithoutSeriesName_DrawsOnlyTheValueLine;
 
     [Test]
+    [TestCase('Empty category', ';2020;2020: 94.5', ';')]
+    [TestCase('Whitespace category', '   ;2020;2020: 94.5', ';')]
+    [TestCase('Empty category without series name', ';;94.5', ';')]
+    procedure Draw_BlankCategoryLabel_DrawsOneLineWithoutTheCategory(const CategoryLabel, SeriesName, Expected: string);
+
+    [Test]
+    procedure Draw_StackedBarWithEmptyCategory_DrawsSeriesNameAndValueOnOneLine;
+
+    [Test]
     procedure Draw_DutchLocale_FormatsValueWithLocaleDecimalSeparator;
 
     [Test]
@@ -282,6 +291,41 @@ begin
   Assert.AreEqual(1, FRecordingCanvas.CountOfKind(TCanvasCallKind.DrawText),
     'A tooltip without a series name must draw the value line and nothing else');
   Assert.IsTrue(FRecordingCanvas.HasTextEqualTo('1992: 77.4'));
+end;
+
+procedure TChartTooltipTests.Draw_BlankCategoryLabel_DrawsOneLineWithoutTheCategory(const CategoryLabel, SeriesName, Expected: string);
+begin
+  const Info = BuildInfo(SeriesName, CategoryLabel, 94.5, 320, 225, ChartBlue);
+
+  TChartTooltip.Draw(FCanvas, TChartStyle.Default, Info, 640, 450);
+
+  Assert.AreEqual(1, FRecordingCanvas.CountOfKind(TCanvasCallKind.DrawText),
+    'A tooltip without a category must draw a single line');
+  Assert.IsTrue(FRecordingCanvas.HasTextEqualTo(Expected));
+end;
+
+procedure TChartTooltipTests.Draw_StackedBarWithEmptyCategory_DrawsSeriesNameAndValueOnOneLine;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.StackedBar;
+    Plot.Orientation := TChartOrientation.Horizontal;
+    Plot.Categories := [''];
+    Plot.AddSeries('2020', [94.5]);
+    Plot.AddSeries('2021', [25.5]);
+    Plot.AddSeries('2022', [63.5]);
+
+    const RenderCanvas: IChartCanvas = TRecordingCanvas.Create;
+    var HitMap: TArray<TChartHitTarget>;
+    TChartRenderer.Render(Plot, RenderCanvas, 640, 450, HitMap);
+
+    TChartTooltip.Draw(FCanvas, Plot.Style, HitMap[0].Info, 640, 450);
+
+    Assert.AreEqual(1, FRecordingCanvas.CountOfKind(TCanvasCallKind.DrawText));
+    Assert.IsTrue(FRecordingCanvas.HasTextEqualTo('2020: 94.5'));
+  finally
+    Plot.Free;
+  end;
 end;
 
 procedure TChartTooltipTests.Draw_DutchLocale_FormatsValueWithLocaleDecimalSeparator;

@@ -40,6 +40,7 @@ type
     class function BuildLines(const Info: TChartHitInfo; const LocaleName: string;
                               const Decimals: Integer;
                               const UseThousandSeparator: Boolean): TArray<string>; static;
+    class function LabelledValue(const Caption, FormattedValue: string): string; static;
     class function MeasureLinesWidth(const Canvas: IChartCanvas; const Lines: TArray<string>;
                                      const TextStyle: TChartTextStyle): Single; static;
     class function ComputeBoxBounds(const Info: TChartHitInfo; const BoxWidth, BoxHeight: Single;
@@ -199,13 +200,29 @@ begin
   else
     FormattedValue := TAxisScale.FormatValue(Info.Value, UseThousandSeparator, Decimals);
 
-  const ValueLine = Format('%s: %s', [Info.CategoryLabel, FormattedValue]);
+  const HasCategoryLabel = (not Info.CategoryLabel.Trim.IsEmpty);
+  if not HasCategoryLabel then
+  begin
+    Result := [LabelledValue(Info.SeriesName, FormattedValue)];
+    Exit;
+  end;
+
+  const ValueLine = LabelledValue(Info.CategoryLabel, FormattedValue);
 
   const HasSeriesName = (Info.SeriesName <> '');
   if HasSeriesName then
     Result := [Info.SeriesName, ValueLine]
   else
     Result := [ValueLine];
+end;
+
+class function TChartTooltip.LabelledValue(const Caption, FormattedValue: string): string;
+begin
+  const HasCaption = (Caption <> '');
+  if HasCaption then
+    Result := Format('%s: %s', [Caption, FormattedValue])
+  else
+    Result := FormattedValue;
 end;
 
 class function TChartTooltip.MeasureLinesWidth(const Canvas: IChartCanvas; const Lines: TArray<string>;

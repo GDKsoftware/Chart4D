@@ -956,9 +956,11 @@ specified in 4.23, the section that introduces sectors, rather than here.
 containing the point (circular: distance <= radius; rect: point inside). `Draw`
 renders a highlight circle (radius 5, `Info.Color`) at the anchor and a tooltip box
 per the section 3 style: text `'<SeriesName>'` on the first line (omitted when the
-series has no name) and `'<CategoryLabel>: <formatted Value>'` on the second,
-positioned 12 px above the anchor, clamped inside the chart bounds, background white,
-border $FFCBCBCB. The white is the constant `ChartLabelBackground`, never the style's
+series has no name) and `'<CategoryLabel>: <formatted Value>'` on the second. When the
+category label is empty or only whitespace the box has one line,
+`'<SeriesName>: <formatted Value>'`, or the formatted value alone when the series has
+no name either. The box is positioned 12 px above the anchor, clamped inside the chart
+bounds, background white, border $FFCBCBCB. The white is the constant `ChartLabelBackground`, never the style's
 `LabelBackgroundColor`: the tooltip floats over whatever ink is under the pointer, with no
 single color behind it to contrast against, so it keeps an opaque box whatever the labels
 do (4.29). The text is drawn in the style's `TooltipFontSize`, or in its `CaptionFontSize`
