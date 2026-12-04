@@ -105,6 +105,11 @@ type
 
     [Test]
     procedure FormatPercentage_DutchLocale_UsesCommaDecimalSeparator;
+
+    [Test]
+    [TestCase('Automatic decimals', '-1,33')]
+    [TestCase('One decimal', '1,33.3')]
+    procedure FormatPercentageNumber_Decimals_FormatsWithoutPercentSign(const Decimals: Integer; const Expected: string);
   end;
 
   [TestFixture]
@@ -446,6 +451,17 @@ begin
   const Actual = TAxisScale.FormatPercentage(1 / 3, Options);
 
   Assert.AreEqual('33,3%', Actual);
+end;
+
+procedure TAxisScaleDecimalsTests.FormatPercentageNumber_Decimals_FormatsWithoutPercentSign(const Decimals: Integer;
+                                                                                             const Expected: string);
+begin
+  var Options := TAxisOptions.Default;
+  Options.Decimals := Decimals;
+
+  const Actual = TAxisScale.FormatPercentageNumber(100 / 3, Options);
+
+  Assert.AreEqual(Expected, Actual);
 end;
 
 procedure TAxisScaleBuildLabelsTests.BuildLabels_SuffixOnLastOnly_AppendsToLastBreakOnly;

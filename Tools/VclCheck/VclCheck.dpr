@@ -589,6 +589,7 @@ begin
       Saved.HighlightedSeriesIndex := 1;
       Saved.DonutCenterText := '91%';
       Saved.ShowTooltips := False;
+      Saved.TooltipFormat := '{Series}: {Value} ({Percentage}%)';
 
       Stream.WriteComponent(Saved);
     finally
@@ -625,6 +626,8 @@ begin
         raise EChart4DException.Create('DonutCenterText did not survive the DFM round trip');
       if Loaded.ShowTooltips then
         raise EChart4DException.Create('ShowTooltips did not survive the DFM round trip');
+      if Loaded.TooltipFormat <> '{Series}: {Value} ({Percentage}%)' then
+        raise EChart4DException.Create('TooltipFormat did not survive the DFM round trip');
 
       Writeln('VclCheck: every published property survives a DFM round trip');
     finally

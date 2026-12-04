@@ -24,6 +24,7 @@ uses
   Chart4D.Canvas.Interfaces,
   Chart4D.Tests.Asserts,
   Chart4D.Tests.RecordingCanvas,
+  Chart4D.Plot,
   Chart4D.Types;
 
 type
@@ -39,6 +40,8 @@ type
                               const CategoryLabel: string): TChartHitTarget;
     function BuildInfo(const SeriesName, CategoryLabel: string; const Value: Double;
                        const AnchorX, AnchorY: Single; const Color: TAlphaColor): TChartHitInfo;
+    function BuildInfoWithPercentage(const Percentage: Double): TChartHitInfo;
+    function RenderHitMap(const Plot: TChartPlot): TArray<TChartHitTarget>;
 
   public
     [Setup]
@@ -130,14 +133,61 @@ type
 
     [Test]
     procedure FindTarget_PointOutsideSectorAngularSpan_Misses;
+
+    [Test]
+    procedure Render_PieChart_HitInfoCarriesTheShareOfTheTotal;
+
+    [Test]
+    procedure Render_StackedBarChart_HitInfoCarriesTheShareOfTheStack;
+
+    [Test]
+    procedure Render_LineChart_HitInfoHasNoPercentage;
+
+    [Test]
+    procedure BuildText_EmptyFormat_ReturnsTheDefaultTwoLines;
+
+    [Test]
+    procedure BuildText_EmptyFormatAndBlankCategory_ReturnsTheDefaultSingleLine;
+
+    [Test]
+    [TestCase('Series', '{Series};Netherlands', ';')]
+    [TestCase('Category', '{Category};1992', ';')]
+    [TestCase('Value', '{Value};77.4', ';')]
+    [TestCase('Percentage', '{Percentage}%;45%', ';')]
+    [TestCase('All four', '{Series}, {Category}: {Value} ({Percentage}%);Netherlands, 1992: 77.4 (45%)', ';')]
+    [TestCase('Lower case', '{series} {category} {value} {percentage};Netherlands 1992 77.4 45', ';')]
+    [TestCase('Unknown placeholder', '{Country}: {Value};{Country}: 77.4', ';')]
+    [TestCase('No placeholder', 'Life expectancy;Life expectancy', ';')]
+    procedure BuildText_Format_FillsThePlaceholders(const TooltipFormat, Expected: string);
+
+    [Test]
+    procedure BuildText_LineBreakEscape_StartsANewLine;
+
+    [Test]
+    procedure BuildText_PointWithoutPercentage_LeavesThePercentageEmpty;
+
+    [Test]
+    procedure BuildText_ValueOptions_FormatsTheValueLikeTheAxis;
+
+    [Test]
+    procedure BuildText_PercentageDecimals_FormatsThePercentageWithThem;
+
+    [Test]
+    procedure BuildText_StackedBarWithEmptyCategory_FillsSeriesValueAndPercentage;
+
+    [Test]
+    procedure Draw_TextWithLineBreaks_DrawsOneLinePerLine;
+
+    [Test]
+    procedure Draw_EmptyText_DrawsTheHighlightWithoutABox;
   end;
 
 implementation
 
 uses
   System.Math,
+  Chart4D.Axis,
   Chart4D.Consts,
-  Chart4D.Plot,
   Chart4D.Renderer,
   Chart4D.Style,
   Chart4D.Tooltip;
@@ -560,6 +610,196 @@ begin
   const Found = TChartTooltip.FindTarget(HitMap, TestPoint.X, TestPoint.Y, Info);
 
   Assert.IsFalse(Found, 'A point at the correct radius but outside the angular span must miss');
+end;
+
+function TChartTooltipTests.RenderHitMap(const Plot: TChartPlot): TArray<TChartHitTarget>;
+begin
+  const RenderCanvas: IChartCanvas = TRecordingCanvas.Create;
+  TChartRenderer.Render(Plot, RenderCanvas, 640, 450, Result);
+end;
+
+function TChartTooltipTests.BuildInfoWithPercentage(const Percentage: Double): TChartHitInfo;
+begin
+  Result := BuildInfo('Netherlands', '1992', 77.4, 320, 225, ChartBlue);
+  Result.HasPercentage := True;
+  Result.Percentage := Percentage;
+end;
+
+procedure TChartTooltipTests.Render_PieChart_HitInfoCarriesTheShareOfTheTotal;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.Pie;
+    Plot.Categories := ['Wind', 'Solar', 'Gas'];
+    Plot.AddSeries('Share', [1, 1, 2]);
+
+    const HitMap = RenderHitMap(Plot);
+
+    Assert.AreEqual(3, Length(HitMap));
+    for var Target in HitMap do
+    begin
+      Assert.IsTrue(Target.Info.HasPercentage, 'Every wedge is a share of the whole pie');
+      const ExpectedPercentage = 100 * Target.Info.Value / 4;
+      Assert.AreEqual(ExpectedPercentage, Target.Info.Percentage, 0.0001);
+    end;
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartTooltipTests.Render_StackedBarChart_HitInfoCarriesTheShareOfTheStack;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.StackedBar;
+    Plot.Categories := ['North', 'South'];
+    Plot.AddSeries('Bikes', [1, 3]);
+    Plot.AddSeries('Cars', [3, 1]);
+    Plot.AddSeries('Buses', [0, 4]);
+
+    const HitMap = RenderHitMap(Plot);
+
+    Assert.AreEqual(6, Length(HitMap));
+    for var Target in HitMap do
+    begin
+      Assert.IsTrue(Target.Info.HasPercentage, 'Every segment is a share of its stack');
+      const StackTotal = IfThen(Target.Info.PointIndex = 0, 4, 8);
+      const ExpectedPercentage = 100 * Target.Info.Value / StackTotal;
+      Assert.AreEqual(ExpectedPercentage, Target.Info.Percentage, 0.0001,
+        'A segment''s share is of its own stack, not of the whole chart');
+    end;
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartTooltipTests.Render_LineChart_HitInfoHasNoPercentage;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.AddSeries('Netherlands', [72.1, 73.2, 77.4]);
+
+    const HitMap = RenderHitMap(Plot);
+
+    Assert.AreEqual(3, Length(HitMap));
+    for var Target in HitMap do
+    begin
+      Assert.IsFalse(Target.Info.HasPercentage, 'A line point is not a share of a total');
+    end;
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartTooltipTests.BuildText_EmptyFormat_ReturnsTheDefaultTwoLines;
+begin
+  const Info = BuildInfo('Netherlands', '1992', 77.4, 320, 225, ChartBlue);
+
+  const Text = TChartTooltip.BuildText(Info, '', TAxisOptions.Default, AutomaticDecimals);
+
+  Assert.AreEqual('Netherlands' + sLineBreak + '1992: 77.4', Text);
+end;
+
+procedure TChartTooltipTests.BuildText_EmptyFormatAndBlankCategory_ReturnsTheDefaultSingleLine;
+begin
+  const Info = BuildInfo('2020', '  ', 94.5, 320, 225, ChartBlue);
+
+  const Text = TChartTooltip.BuildText(Info, '', TAxisOptions.Default, AutomaticDecimals);
+
+  Assert.AreEqual('2020: 94.5', Text);
+end;
+
+procedure TChartTooltipTests.BuildText_Format_FillsThePlaceholders(const TooltipFormat, Expected: string);
+begin
+  const Info = BuildInfoWithPercentage(45.4);
+
+  const Text = TChartTooltip.BuildText(Info, TooltipFormat, TAxisOptions.Default, AutomaticDecimals);
+
+  Assert.AreEqual(Expected, Text);
+end;
+
+procedure TChartTooltipTests.BuildText_LineBreakEscape_StartsANewLine;
+begin
+  const Info = BuildInfoWithPercentage(45.4);
+
+  const Text = TChartTooltip.BuildText(Info, '{Category}\n{Value} ({Percentage}%)', TAxisOptions.Default,
+                                       AutomaticDecimals);
+
+  Assert.AreEqual('1992' + sLineBreak + '77.4 (45%)', Text);
+end;
+
+procedure TChartTooltipTests.BuildText_PointWithoutPercentage_LeavesThePercentageEmpty;
+begin
+  const Info = BuildInfo('Netherlands', '1992', 77.4, 320, 225, ChartBlue);
+
+  const Text = TChartTooltip.BuildText(Info, '{Value} ({Percentage}%)', TAxisOptions.Default, AutomaticDecimals);
+
+  Assert.AreEqual('77.4 (%)', Text);
+end;
+
+procedure TChartTooltipTests.BuildText_ValueOptions_FormatsTheValueLikeTheAxis;
+begin
+  const Info = BuildInfo('Netherlands', '1992', 40000, 320, 225, ChartBlue);
+  var Options := TAxisOptions.Default;
+  Options.UseThousandSeparator := True;
+  Options.Decimals := 1;
+
+  const Text = TChartTooltip.BuildText(Info, '{Value}', Options, AutomaticDecimals);
+
+  Assert.AreEqual('40,000.0', Text);
+end;
+
+procedure TChartTooltipTests.BuildText_PercentageDecimals_FormatsThePercentageWithThem;
+begin
+  const Info = BuildInfoWithPercentage(45.4);
+
+  const Text = TChartTooltip.BuildText(Info, '{Percentage}', TAxisOptions.Default, 1);
+
+  Assert.AreEqual('45.4', Text);
+end;
+
+procedure TChartTooltipTests.BuildText_StackedBarWithEmptyCategory_FillsSeriesValueAndPercentage;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.StackedBar;
+    Plot.Orientation := TChartOrientation.Horizontal;
+    Plot.Categories := [''];
+    Plot.AddSeries('2020', [94.5]);
+    Plot.AddSeries('2021', [25.5]);
+    Plot.AddSeries('2022', [63.5]);
+
+    const HitMap = RenderHitMap(Plot);
+    const Text = TChartTooltip.BuildText(HitMap[0].Info, '{Series}: {Value} ({Percentage}%)', Plot.YAxis,
+                                         Plot.SegmentLabelDecimals);
+
+    Assert.AreEqual('2020: 94.5 (51%)', Text);
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartTooltipTests.Draw_TextWithLineBreaks_DrawsOneLinePerLine;
+begin
+  const Info = BuildInfo('Netherlands', '1992', 77.4, 320, 225, ChartBlue);
+
+  TChartTooltip.Draw(FCanvas, TChartStyle.Default, Info, 'First' + sLineBreak + 'Second', 640, 450);
+
+  Assert.AreEqual(2, FRecordingCanvas.CountOfKind(TCanvasCallKind.DrawText));
+  Assert.IsTrue(FRecordingCanvas.HasTextEqualTo('First'));
+  Assert.IsTrue(FRecordingCanvas.HasTextEqualTo('Second'));
+end;
+
+procedure TChartTooltipTests.Draw_EmptyText_DrawsTheHighlightWithoutABox;
+begin
+  const Info = BuildInfo('Netherlands', '1992', 77.4, 320, 225, ChartBlue);
+
+  TChartTooltip.Draw(FCanvas, TChartStyle.Default, Info, '', 640, 450);
+
+  Assert.AreEqual(1, FRecordingCanvas.CountOfKind(TCanvasCallKind.FillCircle),
+    'The hovered point keeps its highlight');
+  Assert.AreEqual(0, FRecordingCanvas.CountOfKind(TCanvasCallKind.FillRect), 'An empty text draws no box');
+  Assert.AreEqual(0, FRecordingCanvas.CountOfKind(TCanvasCallKind.DrawText));
 end;
 
 function TChartTooltipTests.BuildInfo(const SeriesName, CategoryLabel: string; const Value: Double;

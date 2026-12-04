@@ -223,6 +223,16 @@ type
     CategoryLabel: string;
     /// <summary>The data value of the hit point.</summary>
     Value: Double;
+    /// <summary>
+    /// Whether the point is a share of a total, and <c>Percentage</c> says how much: a
+    /// <c>Pie</c> or <c>Donut</c> wedge, or a <c>StackedBar</c> segment.
+    /// </summary>
+    HasPercentage: Boolean;
+    /// <summary>
+    /// The point's share of its total in percent, such as 45.5: of the whole circle for a
+    /// wedge, of its own stack for a segment. 0 when <c>HasPercentage</c> is <c>False</c>.
+    /// </summary>
+    Percentage: Double;
     /// <summary>The pixel X coordinate of the data point's anchor.</summary>
     AnchorX: Single;
     /// <summary>The pixel Y coordinate of the data point's anchor.</summary>
@@ -319,6 +329,15 @@ type
   /// pointer leaves every target (<c>Info.HasHit = False</c>).
   /// </summary>
   TChartHoverEvent = procedure(Sender: TObject; const Info: TChartHitInfo) of object;
+
+  /// <summary>
+  /// Fired each time the hover tooltip is drawn, with the hovered data point in
+  /// <c>Info</c> and the text the tooltip is about to show in <c>Text</c>: the default
+  /// text, or the one <c>TooltipFormat</c> made. Assign <c>Text</c> to show something else;
+  /// separate lines with <c>sLineBreak</c>. An empty <c>Text</c> leaves the highlight
+  /// on the point and draws no box.
+  /// </summary>
+  TChartTooltipTextEvent = procedure(Sender: TObject; const Info: TChartHitInfo; var Text: string) of object;
 
 implementation
 

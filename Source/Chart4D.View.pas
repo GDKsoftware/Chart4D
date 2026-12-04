@@ -50,6 +50,8 @@ type
     FOnDataPointHover: TChartHoverEvent;
     FOnRepaintRequest: TNotifyEvent;
     FOnAfterRender: TChartRenderEvent;
+    FOnTooltipText: TChartTooltipTextEvent;
+    FTooltipFormat: string;
     FIsRenderValid: Boolean;
     FRenderedWidth: Single;
     FRenderedHeight: Single;
@@ -58,6 +60,7 @@ type
     procedure HoverChanged;
     procedure RequestRepaint;
     procedure NotifyAfterRender(const Canvas: IChartCanvas; const Layout: TChartRenderLayout);
+    function TooltipText(const Info: TChartHitInfo): string;
     function GetShowTooltips: Boolean;
     procedure SetShowTooltips(const Value: Boolean);
     function GetHasOverlay: Boolean;
@@ -133,6 +136,14 @@ type
     /// <summary>Whether <c>DrawOverlay</c> currently draws anything: tooltips shown and a data point hovered.</summary>
     property HasOverlay: Boolean read GetHasOverlay;
     /// <summary>
+    /// The text of the tooltip, with the placeholders <c>{Series}</c>, <c>{Category}</c>,
+    /// <c>{Value}</c> and <c>{Percentage}</c>, and <c>\n</c> for a line break; see
+    /// <c>TChartTooltip.BuildText</c>. Empty, the default, keeps the default text. The
+    /// value is formatted through <c>Plot.YAxis</c> and the percentage with
+    /// <c>Plot.SegmentLabelDecimals</c>.
+    /// </summary>
+    property TooltipFormat: string read FTooltipFormat write FTooltipFormat;
+    /// <summary>
     /// Fired when the hovered data point changes, including when the pointer leaves every
     /// target. <c>Sender</c> is the view.
     /// </summary>
@@ -149,6 +160,12 @@ type
     /// draws lands in the same image. <c>Sender</c> is the view.
     /// </summary>
     property OnAfterRender: TChartRenderEvent read FOnAfterRender write FOnAfterRender;
+    /// <summary>
+    /// Fired each time <c>DrawOverlay</c> draws the tooltip, with the hovered data point and
+    /// the text it is about to show, so the handler can replace that text. <c>Sender</c>
+    /// is the view.
+    /// </summary>
+    property OnTooltipText: TChartTooltipTextEvent read FOnTooltipText write FOnTooltipText;
   end;
 
 implementation
@@ -224,8 +241,17 @@ begin
   if not FHover.IsVisible then
     Exit;
 
-  TChartTooltip.Draw(Canvas, FPlot.Style, FHover.Info, Width, Height, FPlot.YAxis.LocaleName,
-                     FPlot.YAxis.Decimals, FPlot.YAxis.UseThousandSeparator);
+  const Info = FHover.Info;
+  const Text = TooltipText(Info);
+  TChartTooltip.Draw(Canvas, FPlot.Style, Info, Text, Width, Height);
+end;
+
+function TChartView.TooltipText(const Info: TChartHitInfo): string;
+begin
+  Result := TChartTooltip.BuildText(Info, FTooltipFormat, FPlot.YAxis, FPlot.SegmentLabelDecimals);
+
+  if Assigned(FOnTooltipText) then
+    FOnTooltipText(Self, Info, Result);
 end;
 
 procedure TChartView.Invalidate;

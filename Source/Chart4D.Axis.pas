@@ -203,6 +203,12 @@ type
     class function FormatPercentage(const Proportion: Double; const Options: TAxisOptions): string; static;
 
     /// <summary>
+    /// Formats <c>Percentage</c>, a number of percents such as 45.5, exactly like
+    /// <c>FormatPercentage</c> formats its number, but without the trailing '%'.
+    /// </summary>
+    class function FormatPercentageNumber(const Percentage: Double; const Options: TAxisOptions): string; static;
+
+    /// <summary>
     /// Formats a value the way the axis labels it: through <c>Options.LocaleName</c> when
     /// set, with <c>Options.UseThousandSeparator</c> and <c>Options.Decimals</c>.
     /// </summary>
@@ -493,12 +499,17 @@ end;
 
 class function TAxisScale.FormatPercentage(const Proportion: Double; const Options: TAxisOptions): string;
 begin
+  Result := FormatPercentageNumber(Proportion * 100, Options) + '%';
+end;
+
+class function TAxisScale.FormatPercentageNumber(const Percentage: Double; const Options: TAxisOptions): string;
+begin
   var Decimals := Options.Decimals;
   const IsAutomatic = (Decimals < 0);
   if IsAutomatic then
     Decimals := 0;
 
-  Result := FormatWithOptions(Proportion * 100, Options, Decimals) + '%';
+  Result := FormatWithOptions(Percentage, Options, Decimals);
 end;
 
 class function TAxisScale.FormatAxisValue(const Value: Double; const Options: TAxisOptions): string;

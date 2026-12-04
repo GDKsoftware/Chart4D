@@ -19,6 +19,7 @@ interface
 
 uses
   System.Types,
+  Chart4D.Axis,
   Chart4D.Canvas.Interfaces,
   Chart4D.Consts,
   Chart4D.Style,
@@ -30,6 +31,14 @@ type
   /// tooltip for the hit data point.
   /// </summary>
   TChartTooltip = class
+  private const
+    SeriesPlaceholder = '{Series}';
+    CategoryPlaceholder = '{Category}';
+    ValuePlaceholder = '{Value}';
+    PercentagePlaceholder = '{Percentage}';
+    LineBreakEscape = '\n';
+    LineFeed = #10;
+
   private
     class function TargetContainsPoint(const Target: TChartHitTarget; const X, Y: Single;
                                        out Distance: Single): Boolean; static;
@@ -37,10 +46,14 @@ type
     class function SectorContainsAngle(const PointAngle, StartAngle, SweepAngle: Single): Boolean; static;
 
     class function FontSize(const Style: TChartStyle): Single; static;
-    class function BuildLines(const Info: TChartHitInfo; const LocaleName: string;
-                              const Decimals: Integer;
-                              const UseThousandSeparator: Boolean): TArray<string>; static;
+    class function BuildLines(const Info: TChartHitInfo; const FormattedValue: string): TArray<string>; static;
     class function LabelledValue(const Caption, FormattedValue: string): string; static;
+    class function PercentageText(const Info: TChartHitInfo; const ValueOptions: TAxisOptions;
+                                  const PercentageDecimals: Integer): string; static;
+    class function FillPlaceholders(const TooltipFormat: string; const Info: TChartHitInfo;
+                                    const FormattedValue, FormattedPercentage: string): string; static;
+    class function ReplacePlaceholder(const Text, Placeholder, Value: string): string; static;
+    class function SplitLines(const Text: string): TArray<string>; static;
     class function MeasureLinesWidth(const Canvas: IChartCanvas; const Lines: TArray<string>;
                                      const TextStyle: TChartTextStyle): Single; static;
     class function ComputeBoxBounds(const Info: TChartHitInfo; const BoxWidth, BoxHeight: Single;
@@ -60,21 +73,47 @@ type
                               const X, Y: Single; out Info: TChartHitInfo): Boolean; static;
 
     /// <summary>
+    /// Returns the text of the tooltip for <c>Info</c>, its lines separated by
+    /// <c>sLineBreak</c>. An empty <c>TooltipFormat</c> gives the default text: the series
+    /// name on the first line and <c>'&lt;Category&gt;: &lt;Value&gt;'</c> on the second, or
+    /// one line without the category when it is blank. Otherwise the text is
+    /// <c>TooltipFormat</c> with <c>{Series}</c>, <c>{Category}</c>, <c>{Value}</c> and
+    /// <c>{Percentage}</c> filled in, in any letter case, and every <c>\n</c> turned into a
+    /// line break. <c>{Value}</c> is formatted through <c>ValueOptions</c>, as the value
+    /// axis labels it. <c>{Percentage}</c> is the number of <c>Info.Percentage</c> without a
+    /// '%' sign, with <c>PercentageDecimals</c> and the locale and thousand separator of
+    /// <c>ValueOptions</c>, and empty for a point without a percentage. Any other text,
+    /// an unknown placeholder included, stays as typed.
+    /// </summary>
+    class function BuildText(const Info: TChartHitInfo; const TooltipFormat: string;
+                             const ValueOptions: TAxisOptions;
+                             const PercentageDecimals: Integer): string; static;
+
+    /// <summary>
     /// Draws the hover highlight circle at <c>Info</c>'s anchor and a tooltip box with
-    /// the series name and category/value text, clamped inside
-    /// <c>[0, Width] x [0, Height]</c>. <c>LocaleName</c>, when non-empty, formats
-    /// <c>Info.Value</c> with that locale instead of the invariant convention.
-    /// <c>Decimals</c> fixes how many decimals that value is shown with, and defaults to
-    /// <c>AutomaticDecimals</c>. <c>UseThousandSeparator</c> groups its digits, and
-    /// defaults to <c>False</c>. The three together are the value axis' own formatting,
-    /// and callers pass that axis' settings so a tooltip reads the way its axis does.
+    /// the default text of <c>BuildText</c>, clamped inside <c>[0, Width] x [0, Height]</c>.
+    /// <c>LocaleName</c>, when non-empty, formats <c>Info.Value</c> with that locale instead
+    /// of the invariant convention. <c>Decimals</c> fixes how many decimals that value is
+    /// shown with, and defaults to <c>AutomaticDecimals</c>. <c>UseThousandSeparator</c>
+    /// groups its digits, and defaults to <c>False</c>. The three together are the value
+    /// axis' own formatting, and callers pass that axis' settings so a tooltip reads the
+    /// way its axis does.
     /// </summary>
     class procedure Draw(const Canvas: IChartCanvas; const Style: TChartStyle;
                          const Info: TChartHitInfo;
                          const Width, Height: Single;
                          const LocaleName: string = '';
                          const Decimals: Integer = AutomaticDecimals;
-                         const UseThousandSeparator: Boolean = False); static;
+                         const UseThousandSeparator: Boolean = False); overload; static;
+
+    /// <summary>
+    /// Draws the hover highlight circle at <c>Info</c>'s anchor and a tooltip box with
+    /// <c>Text</c>, one line per line of <c>Text</c>, clamped inside
+    /// <c>[0, Width] x [0, Height]</c>. An empty <c>Text</c> draws the highlight only.
+    /// </summary>
+    class procedure Draw(const Canvas: IChartCanvas; const Style: TChartStyle;
+                         const Info: TChartHitInfo; const Text: string;
+                         const Width, Height: Single); overload; static;
   end;
 
 implementation
@@ -82,8 +121,7 @@ implementation
 uses
   System.Math,
   System.SysUtils,
-  System.UITypes,
-  Chart4D.Axis;
+  System.UITypes;
 
 class function TChartTooltip.NormalizeAngleDegrees(const Angle: Single): Single;
 begin
@@ -163,11 +201,28 @@ class procedure TChartTooltip.Draw(const Canvas: IChartCanvas; const Style: TCha
                                    const Decimals: Integer = AutomaticDecimals;
                                    const UseThousandSeparator: Boolean = False);
 begin
+  var ValueOptions := TAxisOptions.Default;
+  ValueOptions.LocaleName := LocaleName;
+  ValueOptions.Decimals := Decimals;
+  ValueOptions.UseThousandSeparator := UseThousandSeparator;
+
+  const Text = BuildText(Info, '', ValueOptions, AutomaticDecimals);
+  Draw(Canvas, Style, Info, Text, Width, Height);
+end;
+
+class procedure TChartTooltip.Draw(const Canvas: IChartCanvas; const Style: TChartStyle;
+                                   const Info: TChartHitInfo; const Text: string;
+                                   const Width, Height: Single);
+begin
   const HighlightRadius = 5 * Style.ScaleFactor;
   Canvas.FillCircle(Info.AnchorX, Info.AnchorY, HighlightRadius, Info.Color);
 
+  const HasText = (Text <> '');
+  if not HasText then
+    Exit;
+
   const TextStyle = TChartTextStyle.Create(Style.FontName, FontSize(Style), False, Style.TextColor);
-  const Lines = BuildLines(Info, LocaleName, Decimals, UseThousandSeparator);
+  const Lines = SplitLines(Text);
   const Padding = 8 * Style.ScaleFactor;
   const LineHeight = Canvas.MeasureText(LineHeightSampleText, TextStyle).Height;
 
@@ -190,16 +245,26 @@ begin
   Result := Result * Style.ScaleFactor;
 end;
 
-class function TChartTooltip.BuildLines(const Info: TChartHitInfo; const LocaleName: string;
-                                        const Decimals: Integer;
-                                        const UseThousandSeparator: Boolean): TArray<string>;
+class function TChartTooltip.BuildText(const Info: TChartHitInfo; const TooltipFormat: string;
+                                       const ValueOptions: TAxisOptions;
+                                       const PercentageDecimals: Integer): string;
 begin
-  var FormattedValue: string;
-  if LocaleName <> '' then
-    FormattedValue := TAxisScale.FormatValue(Info.Value, UseThousandSeparator, LocaleName, Decimals)
-  else
-    FormattedValue := TAxisScale.FormatValue(Info.Value, UseThousandSeparator, Decimals);
+  const FormattedValue = TAxisScale.FormatAxisValue(Info.Value, ValueOptions);
 
+  const HasFormat = (TooltipFormat <> '');
+  if not HasFormat then
+  begin
+    const DefaultLines = BuildLines(Info, FormattedValue);
+    Result := string.Join(sLineBreak, DefaultLines);
+    Exit;
+  end;
+
+  const FormattedPercentage = PercentageText(Info, ValueOptions, PercentageDecimals);
+  Result := FillPlaceholders(TooltipFormat, Info, FormattedValue, FormattedPercentage);
+end;
+
+class function TChartTooltip.BuildLines(const Info: TChartHitInfo; const FormattedValue: string): TArray<string>;
+begin
   const HasCategoryLabel = (not Info.CategoryLabel.Trim.IsEmpty);
   if not HasCategoryLabel then
   begin
@@ -223,6 +288,38 @@ begin
     Result := Format('%s: %s', [Caption, FormattedValue])
   else
     Result := FormattedValue;
+end;
+
+class function TChartTooltip.PercentageText(const Info: TChartHitInfo; const ValueOptions: TAxisOptions;
+                                            const PercentageDecimals: Integer): string;
+begin
+  if not Info.HasPercentage then
+    Exit('');
+
+  var PercentageOptions := ValueOptions;
+  PercentageOptions.Decimals := PercentageDecimals;
+  Result := TAxisScale.FormatPercentageNumber(Info.Percentage, PercentageOptions);
+end;
+
+class function TChartTooltip.FillPlaceholders(const TooltipFormat: string; const Info: TChartHitInfo;
+                                              const FormattedValue, FormattedPercentage: string): string;
+begin
+  Result := TooltipFormat.Replace(LineBreakEscape, sLineBreak);
+  Result := ReplacePlaceholder(Result, ValuePlaceholder, FormattedValue);
+  Result := ReplacePlaceholder(Result, PercentagePlaceholder, FormattedPercentage);
+  Result := ReplacePlaceholder(Result, SeriesPlaceholder, Info.SeriesName);
+  Result := ReplacePlaceholder(Result, CategoryPlaceholder, Info.CategoryLabel);
+end;
+
+class function TChartTooltip.ReplacePlaceholder(const Text, Placeholder, Value: string): string;
+begin
+  Result := StringReplace(Text, Placeholder, Value, [rfReplaceAll, rfIgnoreCase]);
+end;
+
+class function TChartTooltip.SplitLines(const Text: string): TArray<string>;
+begin
+  const LineFeedText = Text.Replace(sLineBreak, LineFeed);
+  Result := LineFeedText.Split([LineFeed]);
 end;
 
 class function TChartTooltip.MeasureLinesWidth(const Canvas: IChartCanvas; const Lines: TArray<string>;
