@@ -137,6 +137,16 @@ Plot.ValueLabelOverlap := TValueLabelOverlap.Move;
 Plot.ValueLabelColor := TValueLabelColor.Series;
 ```
 
+Set the gap between a label and its point, and where a bar label sits, in the same place:
+
+```pascal
+Plot.ValueLabelDistance := 8;                               // gap to the point, in pixels (default 4)
+Plot.BarValueLabelPosition := TBarValueLabelPosition.Inside; // Auto (default), Inside, Outside
+```
+
+`Inside` puts a bar label just inside the end of its bar, or past the end when the bar is
+too short to hold it.
+
 Pie and donut segments label themselves, "Fossil (70%)" by default. When the legend already
 names the categories, show the share alone:
 
@@ -550,11 +560,11 @@ search path, then create the control in code.
 Drop a `TChart4D` on a form and the Object Inspector carries the settings that hold a
 single value: `Kind`, `Title`, `Subtitle`, `TitleAlignment`, `SubtitleAlignment`, `Source`,
 `Orientation`, `StackMode`, `LegendPosition`, `LegendReversed`, `LegendForSingleItem`,
-`ValueLabels`, `ValueLabelOverlap`, `ValueLabelSpacing`, `ValueLabelColor`,
-`HighlightedSeriesIndex`, `DonutCenterText`, `ShowTooltips` and `TooltipFormat`. Each one
-mirrors the property of the same name on `Plot`, or, for the two tooltip settings, on the
-control's `TChartView`, so setting it in the designer and setting it in code do the same
-thing.
+`ValueLabels`, `ValueLabelOverlap`, `ValueLabelSpacing`, `ValueLabelColor`, `ValueLabelDistance`,
+`BarValueLabelPosition`, `HighlightedSeriesIndex`, `DonutCenterText`, `ShowTooltips` and
+`TooltipFormat`. Each one mirrors the property of the same name on `Plot`, or, for the two
+tooltip settings, on the control's `TChartView`, so setting it in the designer and setting
+it in code do the same thing.
 
 Series, categories and annotations stay in code. They are lists rather than single values
 and do not stream to a DFM, so a control with an empty plot draws a sample chart in the

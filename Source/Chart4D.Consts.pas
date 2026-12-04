@@ -42,6 +42,12 @@ const
   /// </summary>
   AutomaticDecimals = -1;
 
+  /// <summary>
+  /// The clear space, in pixels at the reference scale, a value label keeps from the point
+  /// or bar end it labels unless <c>TChartPlot.ValueLabelDistance</c> says otherwise.
+  /// </summary>
+  DefaultValueLabelDistance = 4;
+
 resourcestring
   /// <summary>Raised when a histogram bin width is not strictly positive.</summary>
   SBinWidthMustBePositive = 'Histogram bin width must be greater than 0, got %g';

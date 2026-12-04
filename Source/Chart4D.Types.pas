@@ -100,6 +100,15 @@ type
   TValueLabelColor = (Text, Series);
 
   /// <summary>
+  /// Where the value label of a bar sits. <c>Auto</c> puts it just past the end of the bar,
+  /// or just inside that end when there is no room past it; <c>Inside</c> puts it just
+  /// inside the end, or past it when the bar is too short to hold it; <c>Outside</c> always
+  /// puts it past the end. Default <c>Auto</c>, listed first so a zeroed field already means
+  /// the default.
+  /// </summary>
+  TBarValueLabelPosition = (Auto, Inside, Outside);
+
+  /// <summary>
   /// The kind of scale a value axis maps data through. Default <c>Linear</c>.
   /// </summary>
   TAxisScaleKind = (Linear, Logarithmic);

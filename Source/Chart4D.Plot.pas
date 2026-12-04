@@ -58,6 +58,8 @@ type
     FValueLabelOverlap: TValueLabelOverlap;
     FValueLabelSpacing: Integer;
     FValueLabelColor: TValueLabelColor;
+    FValueLabelDistance: Integer;
+    FBarValueLabelPosition: TBarValueLabelPosition;
     FSegmentLabels: TSegmentLabelMode;
     FSegmentLabelDecimals: Integer;
     FSegmentLabelPosition: TSegmentLabelPosition;
@@ -89,6 +91,8 @@ type
     procedure SetValueLabelOverlap(const Value: TValueLabelOverlap);
     procedure SetValueLabelSpacing(const Value: Integer);
     procedure SetValueLabelColor(const Value: TValueLabelColor);
+    procedure SetValueLabelDistance(const Value: Integer);
+    procedure SetBarValueLabelPosition(const Value: TBarValueLabelPosition);
     procedure SetSegmentLabels(const Value: TSegmentLabelMode);
     procedure SetSegmentLabelDecimals(const Value: Integer);
     procedure SetSegmentLabelPosition(const Value: TSegmentLabelPosition);
@@ -280,6 +284,18 @@ type
     /// </summary>
     property ValueLabelColor: TValueLabelColor read FValueLabelColor write SetValueLabelColor;
     /// <summary>
+    /// The clear space, in pixels at the reference scale, between a value label and the
+    /// point or bar end it labels. Default <c>DefaultValueLabelDistance</c>, 4.
+    /// </summary>
+    property ValueLabelDistance: Integer read FValueLabelDistance write SetValueLabelDistance;
+    /// <summary>
+    /// Where the value label of a <c>Bar</c>, <c>GroupedBar</c>, <c>StackedBar</c> or
+    /// <c>Histogram</c> bar sits: past its end, inside it, or past it unless there is no
+    /// room. Default <c>Auto</c>.
+    /// </summary>
+    property BarValueLabelPosition: TBarValueLabelPosition read FBarValueLabelPosition
+      write SetBarValueLabelPosition;
+    /// <summary>
     /// What each segment label of a <c>Pie</c> or <c>Donut</c> chart shows. Default
     /// <c>CategoryAndPercentage</c>. Meaningful only for those two kinds; a <c>None</c>
     /// chart draws no segment labels but keeps its hover tooltips.
@@ -396,6 +412,8 @@ begin
   FValueLabelOverlap := TValueLabelOverlap.Hide;
   FValueLabelSpacing := 0;
   FValueLabelColor := TValueLabelColor.Text;
+  FValueLabelDistance := DefaultValueLabelDistance;
+  FBarValueLabelPosition := TBarValueLabelPosition.Auto;
   FSegmentLabels := TSegmentLabelMode.CategoryAndPercentage;
   FSegmentLabelDecimals := AutomaticDecimals;
   FSegmentLabelPosition := TSegmentLabelPosition.Inside;
@@ -770,6 +788,18 @@ end;
 procedure TChartPlot.SetValueLabelColor(const Value: TValueLabelColor);
 begin
   FValueLabelColor := Value;
+  NotifyChanged;
+end;
+
+procedure TChartPlot.SetValueLabelDistance(const Value: Integer);
+begin
+  FValueLabelDistance := Value;
+  NotifyChanged;
+end;
+
+procedure TChartPlot.SetBarValueLabelPosition(const Value: TBarValueLabelPosition);
+begin
+  FBarValueLabelPosition := Value;
   NotifyChanged;
 end;
 

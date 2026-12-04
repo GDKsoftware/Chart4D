@@ -590,6 +590,8 @@ begin
       Saved.ValueLabelOverlap := TValueLabelOverlap.Move;
       Saved.ValueLabelSpacing := 4;
       Saved.ValueLabelColor := TValueLabelColor.Series;
+      Saved.ValueLabelDistance := 9;
+      Saved.BarValueLabelPosition := TBarValueLabelPosition.Inside;
       Saved.HighlightedSeriesIndex := 1;
       Saved.DonutCenterText := '91%';
       Saved.ShowTooltips := False;
@@ -630,6 +632,10 @@ begin
         raise EChart4DException.Create('ValueLabelSpacing did not survive the DFM round trip');
       if Loaded.ValueLabelColor <> TValueLabelColor.Series then
         raise EChart4DException.Create('ValueLabelColor did not survive the DFM round trip');
+      if Loaded.ValueLabelDistance <> 9 then
+        raise EChart4DException.Create('ValueLabelDistance did not survive the DFM round trip');
+      if Loaded.BarValueLabelPosition <> TBarValueLabelPosition.Inside then
+        raise EChart4DException.Create('BarValueLabelPosition did not survive the DFM round trip');
       if Loaded.HighlightedSeriesIndex <> 1 then
         raise EChart4DException.Create('HighlightedSeriesIndex did not survive the DFM round trip');
       if Loaded.DonutCenterText <> '91%' then

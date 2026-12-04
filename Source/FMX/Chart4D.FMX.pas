@@ -211,6 +211,10 @@ type
     procedure SetValueLabelSpacing(const Value: Integer);
     function GetValueLabelColor: TValueLabelColor;
     procedure SetValueLabelColor(const Value: TValueLabelColor);
+    function GetValueLabelDistance: Integer;
+    procedure SetValueLabelDistance(const Value: Integer);
+    function GetBarValueLabelPosition: TBarValueLabelPosition;
+    procedure SetBarValueLabelPosition(const Value: TBarValueLabelPosition);
     function GetHighlightedSeriesIndex: Integer;
     procedure SetHighlightedSeriesIndex(const Value: Integer);
     function GetDonutCenterText: string;
@@ -299,6 +303,12 @@ type
     /// <summary>The colour of the text of a value label. Mirrors <c>Plot.ValueLabelColor</c>.</summary>
     property ValueLabelColor: TValueLabelColor read GetValueLabelColor write SetValueLabelColor
       default TValueLabelColor.Text;
+    /// <summary>The gap between a value label and its point or bar end. Mirrors <c>Plot.ValueLabelDistance</c>.</summary>
+    property ValueLabelDistance: Integer read GetValueLabelDistance write SetValueLabelDistance
+      default DefaultValueLabelDistance;
+    /// <summary>Where the value label of a bar sits. Mirrors <c>Plot.BarValueLabelPosition</c>.</summary>
+    property BarValueLabelPosition: TBarValueLabelPosition read GetBarValueLabelPosition
+      write SetBarValueLabelPosition default TBarValueLabelPosition.Auto;
     /// <summary>The series drawn in full colour while the rest is muted, or -1 for none. Mirrors <c>Plot.HighlightedSeriesIndex</c>.</summary>
     property HighlightedSeriesIndex: Integer read GetHighlightedSeriesIndex
       write SetHighlightedSeriesIndex default NoHighlightedSeries;
@@ -863,6 +873,26 @@ end;
 procedure TChart4D.SetValueLabelColor(const Value: TValueLabelColor);
 begin
   FPlot.ValueLabelColor := Value;
+end;
+
+function TChart4D.GetValueLabelDistance: Integer;
+begin
+  Result := FPlot.ValueLabelDistance;
+end;
+
+procedure TChart4D.SetValueLabelDistance(const Value: Integer);
+begin
+  FPlot.ValueLabelDistance := Value;
+end;
+
+function TChart4D.GetBarValueLabelPosition: TBarValueLabelPosition;
+begin
+  Result := FPlot.BarValueLabelPosition;
+end;
+
+procedure TChart4D.SetBarValueLabelPosition(const Value: TBarValueLabelPosition);
+begin
+  FPlot.BarValueLabelPosition := Value;
 end;
 
 function TChart4D.GetHighlightedSeriesIndex: Integer;
