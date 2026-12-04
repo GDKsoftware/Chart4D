@@ -51,6 +51,12 @@ const
   ChartLabelBackground = TAlphaColor($FFFFFFFF);
 
   /// <summary>
+  /// The default of <c>TChartStyle.MarkBorderColor</c>: opaque white, the separator other
+  /// chart libraries draw between bars and wedges.
+  /// </summary>
+  ChartMarkBorder = TAlphaColor($FFFFFFFF);
+
+  /// <summary>
   /// The highest WCAG contrast ratio there is, black against white. As a minimum text
   /// contrast it is never reached by anything but that pair, so text simply takes
   /// whichever candidate color reads better.
@@ -164,6 +170,34 @@ type
     /// <c>ChartLabelBackground</c> whatever this is.
     /// </summary>
     LabelBackgroundColor: TAlphaColor;
+    /// <summary>
+    /// The color of the border around the box behind each value label and each pie or
+    /// donut segment label. Default <c>ChartTextDark</c>. Only drawn when
+    /// <c>ValueLabelBorderWidth</c> is above 0.
+    /// </summary>
+    ValueLabelBorderColor: TAlphaColor;
+    /// <summary>
+    /// The width, in pixels at the reference size, of the border around the box behind
+    /// each value label and each pie or donut segment label. The border lies inside the box, so it never changes the room a
+    /// label takes. Default 0, no border. Drawn even when <c>LabelBackgroundColor</c> is
+    /// transparent.
+    /// </summary>
+    ValueLabelBorderWidth: Single;
+    /// <summary>
+    /// The color of the border around every bar, histogram bin, range bar and stacked
+    /// segment, and every pie or donut wedge. Default <c>ChartMarkBorder</c>, opaque white,
+    /// which reads as a separator on the default white background. Only drawn when
+    /// <c>MarkBorderWidth</c> is above 0.
+    /// </summary>
+    MarkBorderColor: TAlphaColor;
+    /// <summary>
+    /// The width, in pixels at the reference size, of the border around every bar-shaped
+    /// mark and every pie or donut wedge. A bar's border lies inside the bar, so it never
+    /// changes the bar's size; where two stacked segments meet, the border is centred on
+    /// the seam, so the seam is this wide and not twice as wide. A wedge's border is
+    /// centred on its outline. Default 0, no border.
+    /// </summary>
+    MarkBorderWidth: Single;
     /// <summary>
     /// The WCAG contrast ratio a pie or donut segment label's <c>TextColor</c> must reach
     /// against what is behind it before the label gives it up. At or above it the label
@@ -290,6 +324,10 @@ begin
   Result.MaxBubbleRadius := 24;
   Result.DonutInnerRadiusFactor := 0.6;
   Result.LabelBackgroundColor := ChartLabelBackground;
+  Result.ValueLabelBorderColor := ChartTextDark;
+  Result.ValueLabelBorderWidth := 0;
+  Result.MarkBorderColor := ChartMarkBorder;
+  Result.MarkBorderWidth := 0;
   Result.MinimumTextContrast := 4.5;
   Result.ValueLabelMinimumContrast := 3;
   Result.Palette := [];

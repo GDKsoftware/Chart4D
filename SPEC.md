@@ -102,8 +102,10 @@ multiplied by `TChartStyle.ScaleFactor` when rendering.
 | Scatter point radius | 4 (uniform, used when a series has no per-point `Sizes`; see 4.19) |
 | Bubble radius range | 4 to 24, area-proportional (`Sqrt` scaling), domain shared across the whole plot (see 4.19) |
 | Donut inner radius | 0.6 &times; outer radius (see 4.24) |
+| Value label border | none (width 0); `ChartTextDark` when a width is set (see 4.35) |
+| Bar and wedge border | none (width 0); `ChartMarkBorder`, white, when a width is set (see 4.35) |
 
-The last four rows are carried by `TChartStyle` fields: `ScatterPointRadius: Single` (4),
+The four rows above the two border rows are carried by `TChartStyle` fields: `ScatterPointRadius: Single` (4),
 `MinBubbleRadius: Single` (4), `MaxBubbleRadius: Single` (24), `DonutInnerRadiusFactor: Single` (0.6). See 4.3.
 
 Palette constants in `Chart4D.Style.pas`:
@@ -119,6 +121,7 @@ const
   ChartBaselineGrey = TAlphaColor($FF333333);
   ChartGridGrey     = TAlphaColor($FFCBCBCB);
   ChartLightGrey    = TAlphaColor($FFDDDDDD);
+  ChartMarkBorder   = TAlphaColor($FFFFFFFF);
 
   DefaultPalette: array[0..5] of TAlphaColor =
     (ChartBlue, ChartOrange, ChartDarkRed, ChartGreen, ChartBaselineGrey, ChartLightGrey);
@@ -275,6 +278,10 @@ type
     MaxBubbleRadius: Single;         // 24, see 4.19
     DonutInnerRadiusFactor: Single;  // 0.6, see 4.24
     LabelBackgroundColor: TAlphaColor; // ChartLabelBackground, see 4.29
+    ValueLabelBorderColor: TAlphaColor; // ChartTextDark, see 4.35
+    ValueLabelBorderWidth: Single;      // 0 = no border, see 4.35
+    MarkBorderColor: TAlphaColor;       // ChartMarkBorder, see 4.35
+    MarkBorderWidth: Single;            // 0 = no border, see 4.35
     MinimumTextContrast: Double;       // 4.5, see 4.29
     ValueLabelMinimumContrast: Double; // 3, see 4.12
     Palette: TArray<TAlphaColor>;      // [] = DefaultPalette, see 4.30
@@ -480,6 +487,8 @@ type
     procedure DrawPolyline(const Points: TArray<TPointF>; const Color: TAlphaColor;
                            const StrokeWidth: Single);
     procedure FillPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor);
+    procedure DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                          const StrokeWidth: Single);
     procedure FillRect(const Bounds: TRectF; const Color: TAlphaColor);
     procedure FillCircle(const CenterX, CenterY, Radius: Single; const Color: TAlphaColor);
     procedure DrawText(const X, Y: Single; const Text: string;
@@ -490,6 +499,9 @@ type
     procedure DrawImage(const FilePath: string; const Bounds: TRectF);
   end;
 ```
+
+`DrawPolygon` strokes the closed outline of a polygon, centred on it, with beveled corners
+so the sharp corner of a thin wedge never grows a miter spike (4.35).
 
 `DrawText` anchors at `(X, Y)` according to the alignment (e.g. `AlignH = Left`,
 `AlignV = Top` means `(X, Y)` is the top-left of the text box). `DrawImage` scales the
@@ -1110,7 +1122,7 @@ Every label is drawn with the same background rectangle and 3 px padding as a
 `TextLabel` annotation (4.1), in the style's `LabelBackgroundColor` (opaque white by
 default, 4.29), text in `AxisFontSize`/`TextColor`. A fully transparent
 `LabelBackgroundColor` draws no rectangle, but the rectangle still counts for the overlap
-rule below.
+rule below. A `ValueLabelBorderWidth` above 0 draws a border inside the rectangle (4.35).
 
 **Label color.** `TChartPlot` carries `property ValueLabelColor: TValueLabelColor`, default
 `Text`, which draws the text in the style's `TextColor` as above. `Series` draws it in the
@@ -2294,6 +2306,48 @@ breaks are manual.
 The fields live on the axis options record only, like `MinValue` and `MaxValue`; the
 controls reach them through `Plot.YAxis` and `Plot.XAxis`.
 
+### 4.35 Borders
+
+`TChartStyle` carries two borders, each a color and a width in pixels at the reference
+size, multiplied by `ScaleFactor` like `GridLineWidth`:
+
+- `ValueLabelBorderColor` (default `ChartTextDark`) and `ValueLabelBorderWidth` (default 0),
+  around the box behind every value label (4.12) and every pie or donut segment label (4.29),
+  the labels a chart puts on its own data. `TextLabel` annotations share the box but not the
+  border: they are placed by the caller.
+- `MarkBorderColor` (default `ChartMarkBorder`, opaque white, the separator other chart
+  libraries draw between bars and wedges) and `MarkBorderWidth` (default 0), around every
+  bar-shaped mark (`Bar`, `GroupedBar`, every `StackedBar` segment, `Histogram` bins and
+  `Range` bars) and every `Pie` and `Donut` wedge.
+
+A width of 0 draws nothing at all, so a style that leaves both widths alone renders exactly
+what it rendered before the fields existed. The fields live on the style only, like
+`TooltipFontSize`; the controls reach them through `Plot.Style`.
+
+**Rectangles.** A label box and a bar take their border inside, as up to four filled strips
+along the edges, so a border never changes the size of a bar or of the room a label takes,
+and the overlap rule of 4.12 is unaffected. Strips rather than a stroke, because a stroke is
+centred on its path on every back end. When the strips along two opposite edges would meet,
+the whole rectangle is filled with the border color. A label box keeps its border when
+`LabelBackgroundColor` is transparent.
+
+**Stacked segments.** Along an edge where two segments of a column meet, neither segment
+draws a strip. After the column, one strip of the full border width is drawn centred on
+every such seam, between the strips along the sides of the column: the seam is one border
+wide, not two, and half a border wide inside each segment. One strip rather than half a
+border inside each segment, because two half strips meeting off the pixel grid each blend
+with their own segment and turn a thin seam into a tint. Where a column has segments on both
+sides of zero, the seam at zero is drawn the same way; the ends of the column take a full
+strip inside.
+
+**Wedges.** After every wedge is filled, each wedge's outline is stroked with
+`DrawPolygon`, through the same points the wedge was filled with, so the stroke is centred
+on the outline: adjacent wedges share the stroke along their common edge, and the rim of
+the circle grows by half the border width. The strokes come after all the fills, so the
+next wedge cannot cover the half of a stroke that lies over it. A single wedge that covers
+the whole circle has no radial edge to stroke; only its outer circle is stroked, and on a
+donut its inner circle as well.
+
 ## 5. Tests (Tests\, DUnitX)
 
 Console project `Chart4D.Tests.dpr` + `build.bat` (dcc32; the RAD Studio location is
@@ -2320,8 +2374,8 @@ read from the `BDS` environment variable, defaulting to
   (4.29); a custom `Palette` colors a pie's wedges, their legend swatches and the colors their
   hover targets report, and every bar of each series of a grouped bar, with no
   `DefaultPalette` color left (4.30).
-- `Chart4D.Style.Tests.pas`: `TChartStyle.Default` values per section 3, `LabelBackgroundColor`
-  and an empty `Palette` among them; and `TChartColors` (4.3): an opaque color blends to itself and a transparent
+- `Chart4D.Style.Tests.pas`: `TChartStyle.Default` values per section 3, `LabelBackgroundColor`,
+  the border widths of 0 with their colors (4.35) and an empty `Palette` among them; and `TChartColors` (4.3): an opaque color blends to itself and a transparent
   one to what is under it, half-transparent white over black is mid grey, black against
   white contrasts 21 to 1 either way round, and `ReadableTextColor` gives white on dark red
   and keeps the dark text on orange; with a minimum text contrast, 1 never switches on any
@@ -2537,6 +2591,19 @@ read from the `BDS` environment variable, defaulting to
   offset to 0 or below raises, also with manual breaks, and a positive `MaxOffset` raises
   the maximum. On a continuous X axis over 0..33 the label 40 appears only with `EndOnTick`
   or a `MaxOffset` of 10, and a `MinOffset` of -10 adds a break at -10.
+
+- `Chart4D.Borders.Tests.pas`: the borders of 4.35, against a `TRecordingCanvas`. With
+  both widths 0 a line chart with value labels, a bar, grouped bar, stacked bar, histogram,
+  range, pie and donut chart draw no border in either border color and stroke no polygon.
+  A value label border of 1.5 at `ScaleFactor` 2 puts four strips of 3 pixels inside every
+  value label box, also when the box is transparent. A mark border puts four strips inside
+  every bar of a bar, grouped bar, histogram and range chart and strokes no polygon; a
+  border wider than half a short bar fills that bar in the border color. Two stacked
+  segments, vertical or horizontal, share one strip of the border width centred on their
+  seam and take a full strip at the ends of the column; segments on both sides of zero share
+  one strip at zero. Every pie and donut wedge is outlined with the border color at the
+  scaled width through its own vertices, after the last wedge is filled; a single full pie
+  wedge strokes only its circle, and a single full donut wedge both rings.
 
 - `Chart4D.Catalog.Tests.pas`: for the shared demo catalogue
   (`Examples\Common\Chart4DDemo.Catalog.pas`, 7), the numbers and names parsed back out of

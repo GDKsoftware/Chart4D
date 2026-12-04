@@ -47,6 +47,8 @@ type
     procedure DrawPolyline(const Points: TArray<TPointF>; const Color: TAlphaColor;
                            const StrokeWidth: Single);
     procedure FillPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor);
+    procedure DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                          const StrokeWidth: Single);
     procedure FillRect(const Bounds: TRectF; const Color: TAlphaColor);
     procedure FillCircle(const CenterX, CenterY, Radius: Single; const Color: TAlphaColor);
     procedure DrawText(const X, Y: Single; const Text: string;
@@ -72,6 +74,11 @@ begin
 end;
 
 procedure TNullChartCanvas.FillPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor);
+begin
+end;
+
+procedure TNullChartCanvas.DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                                       const StrokeWidth: Single);
 begin
 end;
 

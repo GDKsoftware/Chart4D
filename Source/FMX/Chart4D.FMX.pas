@@ -69,6 +69,9 @@ type
                            const StrokeWidth: Single);
     /// <summary>Fills a closed polygon defined by its vertices.</summary>
     procedure FillPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor);
+    /// <summary>Strokes the outline of a closed polygon, centred on it with beveled corners.</summary>
+    procedure DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                          const StrokeWidth: Single);
     /// <summary>Fills an axis-aligned rectangle.</summary>
     procedure FillRect(const Bounds: TRectF; const Color: TAlphaColor);
     /// <summary>Fills a circle given its center and radius.</summary>
@@ -397,6 +400,28 @@ begin
 
   ApplyFill(Color);
   FCanvas.FillPolygon(TPolygon(Points), 1.0);
+end;
+
+procedure TFmxChartCanvas.DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                                      const StrokeWidth: Single);
+begin
+  const HasEnoughPoints = (Length(Points) >= 3);
+  if not HasEnoughPoints then
+    Exit;
+
+  const Path = BuildPolylinePath(Points);
+  { The stroke join stays on the canvas after this call, so it is put back: every other
+    stroke keeps the join it had before. }
+  const PreviousJoin = FCanvas.Stroke.Join;
+  try
+    Path.ClosePath;
+    ApplyStroke(Color, StrokeWidth, False);
+    FCanvas.Stroke.Join := TStrokeJoin.Bevel;
+    FCanvas.DrawPath(Path, 1.0);
+  finally
+    FCanvas.Stroke.Join := PreviousJoin;
+    Path.Free;
+  end;
 end;
 
 procedure TFmxChartCanvas.FillRect(const Bounds: TRectF; const Color: TAlphaColor);

@@ -328,6 +328,42 @@ type
   end;
 
   /// <summary>
+  /// The thickness of a border along each edge of a rectangle, in pixels.
+  /// </summary>
+  TChartBorderEdges = record
+    /// <summary>The thickness along the left edge.</summary>
+    Left: Single;
+    /// <summary>The thickness along the top edge.</summary>
+    Top: Single;
+    /// <summary>The thickness along the right edge.</summary>
+    Right: Single;
+    /// <summary>The thickness along the bottom edge.</summary>
+    Bottom: Single;
+
+    /// <summary>Returns a border of <c>Width</c> along all four edges.</summary>
+    class function Uniform(const Width: Single): TChartBorderEdges; static;
+  end;
+
+  /// <summary>
+  /// Draws a border on the inside of a rectangle, as up to four filled strips, so the
+  /// border never makes the rectangle larger. Filled strips rather than a stroke, because
+  /// a stroke is centred on its path on every back end.
+  /// </summary>
+  TChartBorderPainter = class
+  private
+    class procedure FillStrip(const Canvas: IChartCanvas; const Strip: TRectF; const Color: TAlphaColor); static;
+
+  public
+    /// <summary>
+    /// Draws a border of <c>Edges</c> inside <c>Bounds</c>. An edge of 0 gets no border.
+    /// When the border along two opposite edges would meet or cross, the whole rectangle
+    /// takes the border color. An empty rectangle draws nothing.
+    /// </summary>
+    class procedure DrawInside(const Canvas: IChartCanvas; const Bounds: TRectF;
+                               const Edges: TChartBorderEdges; const Color: TAlphaColor); static;
+  end;
+
+  /// <summary>
   /// Draws labels that sit on top of chart ink, each on its own box in the style's
   /// <c>LabelBackgroundColor</c>: it sizes the box around the measured text, shifts it back
   /// inside the clamp bounds when it would stick out, and remembers where every box landed
@@ -345,6 +381,8 @@ type
     FCanvas: IChartCanvas;
     FScaleFactor: Single;
     FBackgroundColor: TAlphaColor;
+    FBorderColor: TAlphaColor;
+    FBorderWidth: Single;
     FClampBounds: TRectF;
     FSpacing: Single;
     FPlacedBoxes: TArray<TRectF>;
@@ -375,7 +413,15 @@ type
     /// come closer than <c>Spacing</c> pixels; at the default 0 they may touch.
     /// </summary>
     constructor Create(const Canvas: IChartCanvas; const Style: TChartStyle; const ClampBounds: TRectF;
-                       const Spacing: Single = 0);
+                       const Spacing: Single = 0); overload;
+    /// <summary>
+    /// Creates a placer like the one above that also draws a border of
+    /// <c>BorderWidth</c> pixels in <c>BorderColor</c> inside every label box. A width of 0
+    /// draws no border.
+    /// </summary>
+    constructor Create(const Canvas: IChartCanvas; const Style: TChartStyle; const ClampBounds: TRectF;
+                       const BorderColor: TAlphaColor; const BorderWidth: Single;
+                       const Spacing: Single = 0); overload;
 
     /// <summary>Draws a label, clamped into bounds, whatever is already there.</summary>
     procedure Draw(const AnchorPoint: TPointF; const LabelText: string;
@@ -893,6 +939,16 @@ type
     /// </summary>
     function PairedEndGroups(const Series: TChartSeries;
                              const StartColor, EndColor: TAlphaColor): TArray<TArray<TValueLabelCandidate>>;
+    /// <summary>
+    /// Draws the style's mark border of <c>Edges</c> inside a bar-shaped mark, or nothing
+    /// when the style's <c>MarkBorderWidth</c> is 0.
+    /// </summary>
+    procedure DrawBarBorder(const Bounds: TRectF; const Edges: TChartBorderEdges);
+    /// <summary>
+    /// Draws the style's mark border, at its full width along every edge, inside a
+    /// bar-shaped mark.
+    /// </summary>
+    procedure DrawUniformBarBorder(const Bounds: TRectF);
     /// <summary>Draws one bar-shaped mark and registers its rectangular hit target.</summary>
     procedure DrawBar(const SeriesIndex, CategoryIndex: Integer; const SeriesName: string;
                       const CategoryPixel: Single; const Value: Double; const Color: TAlphaColor;
@@ -1029,10 +1085,17 @@ type
   private
     function CategoryTotal(const CategoryIndex: Integer): Double;
     function SegmentValue(const RawValue, Total: Double): Double;
+    function ColumnExtent(const CategoryIndex: Integer; const Total: Double): TValueRange;
+    function IsColumnEnd(const Value: Double; const Column: TValueRange): Boolean;
+    function IsSeam(const Segment, SegmentEnd: Double; const Column: TValueRange): Boolean;
+    function SegmentEdgeBorderWidth(const EdgeValue: Double; const Column: TValueRange): Single;
     procedure DrawColumn(const CategoryIndex: Integer; const BarWidth: Single);
     procedure DrawSegment(const SeriesIndex, CategoryIndex: Integer; const SeriesName: string;
                           const CategoryPixel, BarWidth: Single; const StartValue, EndValue, RawValue, Total: Double;
                           const Color: TAlphaColor);
+    procedure DrawSegmentBorder(const CategoryPixel, BarWidth: Single; const StartValue, EndValue: Double;
+                                const Column: TValueRange);
+    procedure DrawSeams(const CategoryPixel, BarWidth: Single; const Values: TArray<Double>);
   public
     procedure Draw; override;
     function BuildValueLabelGroups: TArray<TArray<TValueLabelCandidate>>; override;
@@ -1092,7 +1155,9 @@ type
                        const SegmentCount: Integer): TArray<TPointF>;
     function BuildWedges(const Values: TArray<Double>; const Total: Double): TArray<TPieWedge>;
     function LabelOrder(const Wedges: TArray<TPieWedge>): TArray<TPieWedge>;
+    function WedgePoints(const Wedge: TPieWedge; const Frame: TPieFrame): TArray<TPointF>;
     procedure DrawWedge(const Wedge: TPieWedge; const Frame: TPieFrame);
+    procedure DrawWedgeBorder(const Wedge: TPieWedge; const Frame: TPieFrame);
     procedure DrawLabels(const Wedges: TArray<TPieWedge>; const Frame: TPieFrame);
     procedure DrawInsideLabels(const Wedges: TArray<TPieWedge>; const Frame: TPieFrame);
     procedure DrawInsideLabel(const Wedge: TPieWedge; const Frame: TPieFrame);
@@ -1581,13 +1646,61 @@ begin
   Result := SpacedBox.IntersectsWith(Other);
 end;
 
+class function TChartBorderEdges.Uniform(const Width: Single): TChartBorderEdges;
+begin
+  Result.Left   := Width;
+  Result.Top    := Width;
+  Result.Right  := Width;
+  Result.Bottom := Width;
+end;
+
+class procedure TChartBorderPainter.DrawInside(const Canvas: IChartCanvas; const Bounds: TRectF;
+                                               const Edges: TChartBorderEdges; const Color: TAlphaColor);
+begin
+  const IsEmpty = (Bounds.Width <= 0) or (Bounds.Height <= 0);
+  if IsEmpty then
+    Exit;
+
+  const FillsTheWhole = (Edges.Top + Edges.Bottom >= Bounds.Height) or
+                        (Edges.Left + Edges.Right >= Bounds.Width);
+  if FillsTheWhole then
+  begin
+    Canvas.FillRect(Bounds, Color);
+    Exit;
+  end;
+
+  const InnerTop = Bounds.Top + Edges.Top;
+  const InnerBottom = Bounds.Bottom - Edges.Bottom;
+  FillStrip(Canvas, TRectF.Create(Bounds.Left, Bounds.Top, Bounds.Right, InnerTop), Color);
+  FillStrip(Canvas, TRectF.Create(Bounds.Left, InnerBottom, Bounds.Right, Bounds.Bottom), Color);
+  FillStrip(Canvas, TRectF.Create(Bounds.Left, InnerTop, Bounds.Left + Edges.Left, InnerBottom), Color);
+  FillStrip(Canvas, TRectF.Create(Bounds.Right - Edges.Right, InnerTop, Bounds.Right, InnerBottom), Color);
+end;
+
+class procedure TChartBorderPainter.FillStrip(const Canvas: IChartCanvas; const Strip: TRectF;
+                                              const Color: TAlphaColor);
+begin
+  const HasArea = (Strip.Width > 0) and (Strip.Height > 0);
+  if HasArea then
+    Canvas.FillRect(Strip, Color);
+end;
+
 constructor TChartLabelPlacer.Create(const Canvas: IChartCanvas; const Style: TChartStyle;
                                      const ClampBounds: TRectF; const Spacing: Single);
+begin
+  Create(Canvas, Style, ClampBounds, TAlphaColors.Null, 0, Spacing);
+end;
+
+constructor TChartLabelPlacer.Create(const Canvas: IChartCanvas; const Style: TChartStyle;
+                                     const ClampBounds: TRectF; const BorderColor: TAlphaColor;
+                                     const BorderWidth: Single; const Spacing: Single);
 begin
   inherited Create;
   FCanvas := Canvas;
   FScaleFactor := Style.ScaleFactor;
   FBackgroundColor := Style.LabelBackgroundColor;
+  FBorderColor := BorderColor;
+  FBorderWidth := BorderWidth;
   FClampBounds := ClampBounds;
   FSpacing := Spacing;
 end;
@@ -1690,6 +1803,12 @@ begin
   const HasVisibleBox = (TAlphaColorRec(FBackgroundColor).A > 0);
   if HasVisibleBox then
     FCanvas.FillRect(Background, FBackgroundColor);
+  const HasBorder = (FBorderWidth > 0);
+  if HasBorder then
+  begin
+    const BorderEdges = TChartBorderEdges.Uniform(FBorderWidth);
+    TChartBorderPainter.DrawInside(FCanvas, Background, BorderEdges, FBorderColor);
+  end;
   FCanvas.DrawText(AnchorPoint.X + Shift.X, AnchorPoint.Y + Shift.Y, LabelText, TextStyle,
                    AlignH, TTextAlignV.Middle);
 
@@ -2958,6 +3077,19 @@ begin
   Result := [StartGroup, EndGroup];
 end;
 
+procedure TChartSeriesRenderer.DrawBarBorder(const Bounds: TRectF; const Edges: TChartBorderEdges);
+begin
+  const HasBorder = (FStyle.MarkBorderWidth > 0);
+  if HasBorder then
+    TChartBorderPainter.DrawInside(FCanvas, Bounds, Edges, FStyle.MarkBorderColor);
+end;
+
+procedure TChartSeriesRenderer.DrawUniformBarBorder(const Bounds: TRectF);
+begin
+  const Edges = TChartBorderEdges.Uniform(FStyle.MarkBorderWidth);
+  DrawBarBorder(Bounds, Edges);
+end;
+
 procedure TChartSeriesRenderer.DrawBar(const SeriesIndex, CategoryIndex: Integer; const SeriesName: string;
                                        const CategoryPixel: Single; const Value: Double; const Color: TAlphaColor;
                                        const BarWidth: Single);
@@ -2965,6 +3097,7 @@ begin
   const BaselinePixel = FGeometry.MapValue(0);
   const Bounds = FGeometry.BarBounds(CategoryPixel, BarWidth, FGeometry.MapValue(Value), BaselinePixel);
   FCanvas.FillRect(Bounds, Color);
+  DrawUniformBarBorder(Bounds);
 
   const AnchorPoint = FGeometry.CategoryValuePoint(CategoryPixel, Value);
   const Info = TChartHitMap.BuildInfo(SeriesIndex, CategoryIndex, SeriesName, CategoryLabel(CategoryIndex),
@@ -3326,10 +3459,33 @@ begin
   end;
 end;
 
+/// <summary>
+/// The values a column reaches: the sum of its negative segments up to the sum of its
+/// positive ones, so 0 when it has no segments of that sign.
+/// </summary>
+function TStackedBarSeriesRenderer.ColumnExtent(const CategoryIndex: Integer; const Total: Double): TValueRange;
+begin
+  Result := TValueRange.Create(0, 0);
+  for var CurrentSeries in FPlot.Series do
+  begin
+    const Segment = SegmentValue(CurrentSeries.Values[CategoryIndex], Total);
+    if Segment >= 0 then
+      Result.Max := Result.Max + Segment
+    else
+      Result.Min := Result.Min + Segment;
+  end;
+end;
+
 procedure TStackedBarSeriesRenderer.DrawColumn(const CategoryIndex: Integer; const BarWidth: Single);
 begin
   const CategoryPixel = FGeometry.CategoryCenter(CategoryIndex);
   const Total = CategoryTotal(CategoryIndex);
+  const Column = ColumnExtent(CategoryIndex, Total);
+
+  var Seams: TArray<Double> := [];
+  const CrossesZero = (Column.Min < 0) and (Column.Max > 0);
+  if CrossesZero then
+    Seams := [0.0];
 
   var PositiveRunning: Double := 0.0;
   var NegativeRunning: Double := 0.0;
@@ -3351,9 +3507,32 @@ begin
       NegativeRunning := NegativeRunning + Segment;
     end;
 
+    const EndValue = StartValue + Segment;
     DrawSegment(SeriesIndex, CategoryIndex, StackedSeries.Name, CategoryPixel, BarWidth,
-                StartValue, StartValue + Segment, RawValue, Total, FPlot.SeriesColor(SeriesIndex));
+                StartValue, EndValue, RawValue, Total, FPlot.SeriesColor(SeriesIndex));
+    DrawSegmentBorder(CategoryPixel, BarWidth, StartValue, EndValue, Column);
+
+    if IsSeam(Segment, EndValue, Column) then
+      Seams := Seams + [EndValue];
   end;
+
+  DrawSeams(CategoryPixel, BarWidth, Seams);
+end;
+
+/// <summary>
+/// Whether a segment ends where the next segment of the column starts: it is not empty, and
+/// its end is not an end of the column. The seam at 0, between the positive and the negative
+/// segments, is not the end of any segment and is added by <c>DrawColumn</c> itself.
+/// </summary>
+function TStackedBarSeriesRenderer.IsSeam(const Segment, SegmentEnd: Double; const Column: TValueRange): Boolean;
+begin
+  const IsEmptySegment = SameValue(Segment, 0);
+  Result := not IsEmptySegment and not IsColumnEnd(SegmentEnd, Column);
+end;
+
+function TStackedBarSeriesRenderer.IsColumnEnd(const Value: Double; const Column: TValueRange): Boolean;
+begin
+  Result := SameValue(Value, Column.Min) or SameValue(Value, Column.Max);
 end;
 
 procedure TStackedBarSeriesRenderer.DrawSegment(const SeriesIndex, CategoryIndex: Integer; const SeriesName: string;
@@ -3370,6 +3549,76 @@ begin
                                       RawValue, AnchorPoint, Color);
   const SegmentInfo = TChartHitMap.WithPercentage(Info, RawValue, Total);
   FHitMap.AddRect(Bounds, SegmentInfo);
+end;
+
+/// <summary>
+/// Draws a segment's border inside it, except along an edge it shares with the next
+/// segment: that edge is left to <c>DrawSeams</c>.
+/// </summary>
+procedure TStackedBarSeriesRenderer.DrawSegmentBorder(const CategoryPixel, BarWidth: Single;
+                                                      const StartValue, EndValue: Double;
+                                                      const Column: TValueRange);
+begin
+  const StartPixel = FGeometry.MapValue(StartValue);
+  const EndPixel = FGeometry.MapValue(EndValue);
+  const Bounds = FGeometry.BarBounds(CategoryPixel, BarWidth, StartPixel, EndPixel);
+
+  const StartWidth = SegmentEdgeBorderWidth(StartValue, Column);
+  const EndWidth = SegmentEdgeBorderWidth(EndValue, Column);
+
+  var LowPixelWidth := StartWidth;
+  var HighPixelWidth := EndWidth;
+  const StartIsHighPixel = (StartPixel > EndPixel);
+  if StartIsHighPixel then
+  begin
+    LowPixelWidth := EndWidth;
+    HighPixelWidth := StartWidth;
+  end;
+
+  var Edges := TChartBorderEdges.Uniform(FStyle.MarkBorderWidth);
+  if FGeometry.IsHorizontal then
+  begin
+    Edges.Left := LowPixelWidth;
+    Edges.Right := HighPixelWidth;
+  end
+  else
+  begin
+    Edges.Top := LowPixelWidth;
+    Edges.Bottom := HighPixelWidth;
+  end;
+
+  DrawBarBorder(Bounds, Edges);
+end;
+
+function TStackedBarSeriesRenderer.SegmentEdgeBorderWidth(const EdgeValue: Double; const Column: TValueRange): Single;
+begin
+  if IsColumnEnd(EdgeValue, Column) then
+    Result := FStyle.MarkBorderWidth
+  else
+    Result := 0;
+end;
+
+/// <summary>
+/// Draws one border-wide strip centred on every seam between two segments, between the
+/// borders along the sides of the column. One strip rather than half a border inside
+/// each segment: two half strips that meet off the pixel grid each blend with their own
+/// segment's color, which turns a thin seam into a tint instead of the border color.
+/// </summary>
+procedure TStackedBarSeriesRenderer.DrawSeams(const CategoryPixel, BarWidth: Single; const Values: TArray<Double>);
+begin
+  const BorderWidth = FStyle.MarkBorderWidth;
+  const SeamLength = BarWidth - 2 * BorderWidth;
+  const HasSeams = (BorderWidth > 0) and (SeamLength > 0);
+  if not HasSeams then
+    Exit;
+
+  for var Value in Values do
+  begin
+    const SeamPixel = FGeometry.MapValue(Value);
+    const Bounds = FGeometry.BarBounds(CategoryPixel, SeamLength,
+                                       SeamPixel - BorderWidth / 2, SeamPixel + BorderWidth / 2);
+    FCanvas.FillRect(Bounds, FStyle.MarkBorderColor);
+  end;
 end;
 
 function TStackedBarSeriesRenderer.BuildValueLabelGroups: TArray<TArray<TValueLabelCandidate>>;
@@ -3471,6 +3720,7 @@ begin
   const Bounds = FGeometry.BarBounds(CategoryPixel, BarWidth,
                                      FGeometry.MapValue(HighValue), FGeometry.MapValue(LowValue));
   FCanvas.FillRect(Bounds, Color);
+  DrawUniformBarBorder(Bounds);
 
   const AnchorPoint = FGeometry.CategoryValuePoint(CategoryPixel, HighValue);
   const Info = TChartHitMap.BuildInfo(0, CategoryIndex, SeriesName, CategoryLabel(CategoryIndex),
@@ -3527,7 +3777,8 @@ end;
 constructor TCircularSeriesRenderer.Create(const Context: TChartDrawContext);
 begin
   inherited Create(Context);
-  FLabelPlacer := TChartLabelPlacer.Create(Context.Canvas, Context.Style, Context.LabelClampBounds);
+  FLabelPlacer := TChartLabelPlacer.Create(Context.Canvas, Context.Style, Context.LabelClampBounds,
+                                           Context.Style.ValueLabelBorderColor, Context.Style.ValueLabelBorderWidth);
 end;
 
 destructor TCircularSeriesRenderer.Destroy;
@@ -3556,6 +3807,17 @@ begin
     over by the next one, and would still hold its place against the labels after it. }
   for var Wedge in Wedges do
     DrawWedge(Wedge, Frame);
+
+  { The borders after every wedge: a border is centred on the wedge's outline, so the next
+    wedge would cover the half of it that lies over that wedge. }
+  const HasBorders = (FStyle.MarkBorderWidth > 0);
+  if HasBorders then
+  begin
+    for var Wedge in Wedges do
+    begin
+      DrawWedgeBorder(Wedge, Frame);
+    end;
+  end;
 
   const HasSegmentLabels = (FPlot.SegmentLabels <> TSegmentLabelMode.None);
   if HasSegmentLabels then
@@ -3682,25 +3944,57 @@ begin
     end));
 end;
 
-procedure TCircularSeriesRenderer.DrawWedge(const Wedge: TPieWedge; const Frame: TPieFrame);
+function TCircularSeriesRenderer.WedgePoints(const Wedge: TPieWedge; const Frame: TPieFrame): TArray<TPointF>;
 begin
-  const Color = FPlot.CategoryColor(Wedge.CategoryIndex);
   const Segments = SegmentCount(Wedge.SweepAngle);
   const OuterArc = ArcPoints(Frame.Center, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments);
 
-  var Points: TArray<TPointF>;
   if Frame.IsDonut then
-    Points := OuterArc + TChartArray.Reversed<TPointF>(
+    Result := OuterArc + TChartArray.Reversed<TPointF>(
                 ArcPoints(Frame.Center, Frame.InnerRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments))
   else
-    Points := [Frame.Center] + OuterArc;
+    Result := [Frame.Center] + OuterArc;
+end;
 
+procedure TCircularSeriesRenderer.DrawWedge(const Wedge: TPieWedge; const Frame: TPieFrame);
+begin
+  const Color = FPlot.CategoryColor(Wedge.CategoryIndex);
+  const Points = WedgePoints(Wedge, Frame);
   FCanvas.FillPolygon(Points, Color);
 
   const Info = TChartHitMap.BuildInfo(0, Wedge.CategoryIndex, '', CategoryLabel(Wedge.CategoryIndex),
                                       Wedge.Value, SegmentLabelPoint(Wedge, Frame), Color);
   const WedgeInfo = TChartHitMap.WithPercentage(Info, Wedge.Value, Frame.Total);
   FHitMap.AddSector(Frame.Center, Frame.InnerRadius, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, WedgeInfo);
+end;
+
+/// <summary>
+/// Strokes a wedge's outline. A wedge that is the whole circle has no radial edges, since
+/// there is no neighbour to separate it from, so only its rim is stroked: the outer circle,
+/// and on a donut the inner one too.
+/// </summary>
+procedure TCircularSeriesRenderer.DrawWedgeBorder(const Wedge: TPieWedge; const Frame: TPieFrame);
+begin
+  const Color = FStyle.MarkBorderColor;
+  const Width = FStyle.MarkBorderWidth;
+
+  const IsFullCircle = SameValue(Wedge.SweepAngle, 360);
+  if not IsFullCircle then
+  begin
+    const Outline = WedgePoints(Wedge, Frame);
+    FCanvas.DrawPolygon(Outline, Color, Width);
+    Exit;
+  end;
+
+  const Segments = SegmentCount(Wedge.SweepAngle);
+  const OuterCircle = ArcPoints(Frame.Center, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments);
+  FCanvas.DrawPolygon(OuterCircle, Color, Width);
+
+  if Frame.IsDonut then
+  begin
+    const InnerCircle = ArcPoints(Frame.Center, Frame.InnerRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments);
+    FCanvas.DrawPolygon(InnerCircle, Color, Width);
+  end;
 end;
 
 procedure TCircularSeriesRenderer.DrawLabels(const Wedges: TArray<TPieWedge>; const Frame: TPieFrame);
@@ -4125,6 +4419,8 @@ begin
   Result.ScatterPointRadius := Style.ScatterPointRadius * Style.ScaleFactor;
   Result.MinBubbleRadius := Style.MinBubbleRadius * Style.ScaleFactor;
   Result.MaxBubbleRadius := Style.MaxBubbleRadius * Style.ScaleFactor;
+  Result.ValueLabelBorderWidth := Style.ValueLabelBorderWidth * Style.ScaleFactor;
+  Result.MarkBorderWidth := Style.MarkBorderWidth * Style.ScaleFactor;
 end;
 
 /// <summary>
@@ -5080,7 +5376,9 @@ begin
     Exit;
 
   const Candidates = SelectedValueLabelCandidates;
-  const Placer = TChartLabelPlacer.Create(FCanvas, FStyle, ValueLabelClampBounds, ValueLabelSpacing);
+  const Placer = TChartLabelPlacer.Create(FCanvas, FStyle, ValueLabelClampBounds,
+                                         FStyle.ValueLabelBorderColor, FStyle.ValueLabelBorderWidth,
+                                         ValueLabelSpacing);
   try
     const Overlap = EffectiveValueLabelOverlap;
     case Overlap of

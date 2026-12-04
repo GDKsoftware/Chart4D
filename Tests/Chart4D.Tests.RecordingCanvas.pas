@@ -28,7 +28,7 @@ uses
 {$SCOPEDENUMS ON}
 type
   /// <summary>The <c>IChartCanvas</c> method a recorded <c>TCanvasCall</c> came from.</summary>
-  TCanvasCallKind = (FillBackground, DrawLine, DrawPolyline, FillPolygon, FillRect,
+  TCanvasCallKind = (FillBackground, DrawLine, DrawPolyline, FillPolygon, DrawPolygon, FillRect,
     FillCircle, DrawText, DrawImage);
 
   /// <summary>
@@ -52,11 +52,11 @@ type
     Y2: Single;
     /// <summary>The draw/fill color, for every call kind.</summary>
     Color: TAlphaColor;
-    /// <summary>The stroke width, for <c>DrawLine</c> and <c>DrawPolyline</c>.</summary>
+    /// <summary>The stroke width, for <c>DrawLine</c>, <c>DrawPolyline</c> and <c>DrawPolygon</c>.</summary>
     StrokeWidth: Single;
     /// <summary>Whether the line is dashed, for <c>DrawLine</c>.</summary>
     Dashed: Boolean;
-    /// <summary>The vertices, for <c>DrawPolyline</c> and <c>FillPolygon</c>.</summary>
+    /// <summary>The vertices, for <c>DrawPolyline</c>, <c>FillPolygon</c> and <c>DrawPolygon</c>.</summary>
     Points: TArray<TPointF>;
     /// <summary>The bounds, for <c>FillRect</c> and <c>DrawImage</c>.</summary>
     Bounds: TRectF;
@@ -109,6 +109,9 @@ type
                            const StrokeWidth: Single);
     /// <summary>Records a <c>FillPolygon</c> call.</summary>
     procedure FillPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor);
+    /// <summary>Records a <c>DrawPolygon</c> call.</summary>
+    procedure DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                          const StrokeWidth: Single);
     /// <summary>Records a <c>FillRect</c> call.</summary>
     procedure FillRect(const Bounds: TRectF; const Color: TAlphaColor);
     /// <summary>Records a <c>FillCircle</c> call.</summary>
@@ -198,6 +201,17 @@ begin
   Call.Kind := TCanvasCallKind.FillPolygon;
   Call.Points := Points;
   Call.Color := Color;
+  RecordCall(Call);
+end;
+
+procedure TRecordingCanvas.DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                                       const StrokeWidth: Single);
+begin
+  var Call := Default(TCanvasCall);
+  Call.Kind := TCanvasCallKind.DrawPolygon;
+  Call.Points := Points;
+  Call.Color := Color;
+  Call.StrokeWidth := StrokeWidth;
   RecordCall(Call);
 end;
 

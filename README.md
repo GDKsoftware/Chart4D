@@ -488,6 +488,21 @@ Style.Padding.Bottom := 0;                  // or one side on its own
 Plot.Style := Style;
 ```
 
+Value label boxes, bars and pie or donut segments have no border by default. Give one a
+width to draw it:
+
+```pascal
+var Style := Plot.Style;
+Style.ValueLabelBorderWidth := 1;  // around every value and segment label box, ChartTextDark by default
+Style.MarkBorderWidth := 2;        // around every bar and segment, white by default
+Style.MarkBorderColor := TAlphaColors.Black;
+Plot.Style := Style;
+```
+
+A bar's border lies inside the bar, so the bar keeps its size, and two stacked segments
+share one border-wide seam. A segment's border runs along its outline, so on the default
+white background a white border reads as a gap between the segments.
+
 The palette:
 
 ```pascal
