@@ -37,7 +37,12 @@ type
     function CreateOnePointPerSeriesPlot(const Values: TArray<Double>;
                                          const Overlap: TValueLabelOverlap): TChartPlot;
     function CreateGroupedBarPlot(const Overlap: TValueLabelOverlap): TChartPlot;
+    function CreateLinesFromZeroPlot: TChartPlot;
+    function CreateThreePointPlot(const Values: TArray<Double>; const Overlap: TValueLabelOverlap;
+                                  const Orientation: TChartOrientation): TChartPlot;
     procedure RenderPlot(const Plot: TChartPlot);
+    procedure RenderLargePlot(const Plot: TChartPlot);
+    function ZeroLinePixel(const Plot: TChartPlot): Single;
     function ValueLabelCalls: TArray<TCanvasCall>;
     function IsLabelDrawn(const Value: Double): Boolean;
     function CountOfLabel(const Value: Double): Integer;
@@ -85,6 +90,20 @@ type
     procedure ValueLabelSpacing_Hide_DropsALabelCloserThanTheSpacing;
 
     [Test]
+    procedure ValueLabelOverlap_MoveOnLinesStartingAtZero_KeepsEveryLabelAboveTheZeroLine;
+
+    [Test]
+    [TestCase('Hide', 'Hide,Vertical')]
+    [TestCase('None', 'None,Vertical')]
+    [TestCase('Move', 'Move,Vertical')]
+    [TestCase('HideHorizontal', 'Hide,Horizontal')]
+    procedure ValueLabelOverlap_ValleyAtZeroWithoutNegativeValues_KeepsItsLabelOnTheSideOfTheData(
+      const Overlap: TValueLabelOverlap; const Orientation: TChartOrientation);
+
+    [Test]
+    procedure ValueLabelOverlap_PeakAtZeroWithoutPositiveValues_KeepsItsLabelBelowTheZeroLine;
+
+    [Test]
     [TestCase('None', 'None')]
     [TestCase('Hide', 'Hide')]
     [TestCase('Move', 'Move')]
@@ -127,6 +146,7 @@ uses
 const
   ChartWidth = 640;
   ChartHeight = 450;
+  LargeChartSize = 1000;
 
 procedure TChartValueLabelOverlapTests.Setup;
 begin
@@ -178,12 +198,81 @@ begin
   Result.ValueLabelOverlap := Overlap;
 end;
 
+/// <summary>
+/// Three lines that start at or just above zero and end close together, with a label on
+/// the first and last point of each: the start labels collide, and the lowest has only the
+/// headroom below the zero line to be pushed into.
+/// </summary>
+function TChartValueLabelOverlapTests.CreateLinesFromZeroPlot: TChartPlot;
+begin
+  const Years: TArray<Double> = [1990, 2000, 2010, 2020];
+
+  Result := TChartPlot.Create;
+  Result.Kind := TChartKind.Line;
+  Result.AddLineSeries('First', Years, [0.3, 44.0, 90.7, 91.3]);
+  Result.AddLineSeries('Second', Years, [0.0, 29.4, 77.6, 91.5]);
+  Result.AddLineSeries('Third', Years, [0.1, 30.2, 82.0, 89.8]);
+  Result.ValueLabels := TValueLabelMode.FirstAndLast;
+  Result.ValueLabelOverlap := TValueLabelOverlap.Move;
+  Result.ValueLabelSpacing := 2;
+end;
+
+/// <summary>
+/// One line through three points with a label on each, on an automatic value axis, which
+/// keeps headroom below and above the data.
+/// </summary>
+function TChartValueLabelOverlapTests.CreateThreePointPlot(const Values: TArray<Double>;
+                                                           const Overlap: TValueLabelOverlap;
+                                                           const Orientation: TChartOrientation): TChartPlot;
+begin
+  Result := TChartPlot.Create;
+  Result.Kind := TChartKind.Line;
+  Result.Orientation := Orientation;
+  Result.Categories := ['Before', 'Middle', 'After'];
+  Result.AddSeries('Line', Values);
+  Result.ValueLabels := TValueLabelMode.All;
+  Result.ValueLabelOverlap := Overlap;
+end;
+
 procedure TChartValueLabelOverlapTests.RenderPlot(const Plot: TChartPlot);
 begin
   FRecordingCanvas := TRecordingCanvas.Create;
   FCanvas := FRecordingCanvas;
 
   TChartRenderer.Render(Plot, FCanvas, ChartWidth, ChartHeight);
+end;
+
+/// <summary>
+/// Renders <c>Plot</c> large enough that the headroom beyond the data holds a whole label
+/// box, so a label can end up there.
+/// </summary>
+procedure TChartValueLabelOverlapTests.RenderLargePlot(const Plot: TChartPlot);
+begin
+  FRecordingCanvas := TRecordingCanvas.Create;
+  FCanvas := FRecordingCanvas;
+
+  TChartRenderer.Render(Plot, FCanvas, LargeChartSize, LargeChartSize);
+end;
+
+/// <summary>Where the baseline at value 0 is drawn on the value axis.</summary>
+function TChartValueLabelOverlapTests.ZeroLinePixel(const Plot: TChartPlot): Single;
+begin
+  Result := 0;
+  const BaselineColor = Plot.Style.BaselineColor;
+  const IsHorizontal = (Plot.Orientation = TChartOrientation.Horizontal);
+  for var Call in FRecordingCanvas.CallsOfKind(TCanvasCallKind.DrawLine) do
+  begin
+    const IsBaseline = (Call.Color = BaselineColor);
+    if not IsBaseline then
+      Continue;
+
+    if IsHorizontal then
+      Exit(Call.X1)
+    else
+      Exit(Call.Y1);
+  end;
+
+  Assert.Fail('no baseline was drawn');
 end;
 
 function TChartValueLabelOverlapTests.ValueLabelCalls: TArray<TCanvasCall>;
@@ -490,6 +579,67 @@ begin
     RenderPlot(Plot);
     Assert.IsTrue(IsLabelDrawn(500));
     Assert.IsFalse(IsLabelDrawn(600), 'a gap narrower than the spacing leaves the later label out');
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelOverlap_MoveOnLinesStartingAtZero_KeepsEveryLabelAboveTheZeroLine;
+begin
+  const Plot = CreateLinesFromZeroPlot;
+  try
+    RenderLargePlot(Plot);
+
+    const ZeroLine = ZeroLinePixel(Plot);
+    const Boxes = ValueLabelBoxes;
+    const BoxCount: Integer = Length(Boxes);
+    Assert.AreEqual(6, BoxCount, 'every start and end label must fit');
+    for var Box in Boxes do
+    begin
+      Assert.IsTrue(Box.Bottom <= ZeroLine + 0.01,
+        Format('a label box reaching down to %.1f must not cross the zero line at %.1f', [Box.Bottom, ZeroLine]));
+    end;
+    Assert.IsFalse(HasOverlappingBoxes(Boxes), 'the labels pushed above the zero line must still not overlap');
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelOverlap_ValleyAtZeroWithoutNegativeValues_KeepsItsLabelOnTheSideOfTheData(
+  const Overlap: TValueLabelOverlap; const Orientation: TChartOrientation);
+begin
+  const Plot = CreateThreePointPlot([50, 0, 50], Overlap, Orientation);
+  try
+    RenderLargePlot(Plot);
+
+    const ZeroLine = ZeroLinePixel(Plot);
+    const Box = LabelBox(0);
+    const IsHorizontal = (Orientation = TChartOrientation.Horizontal);
+    if IsHorizontal then
+    begin
+      Assert.IsTrue(Box.Left >= ZeroLine - 0.01,
+        Format('the label starting at %.1f must stay right of the zero line at %.1f', [Box.Left, ZeroLine]));
+    end
+    else
+    begin
+      Assert.IsTrue(Box.Bottom <= ZeroLine + 0.01,
+        Format('the label reaching down to %.1f must stay above the zero line at %.1f', [Box.Bottom, ZeroLine]));
+    end;
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelOverlap_PeakAtZeroWithoutPositiveValues_KeepsItsLabelBelowTheZeroLine;
+begin
+  const Plot = CreateThreePointPlot([-50, 0, -50], TValueLabelOverlap.Hide, TChartOrientation.Vertical);
+  try
+    RenderLargePlot(Plot);
+
+    const ZeroLine = ZeroLinePixel(Plot);
+    const Box = LabelBox(0);
+    Assert.IsTrue(Box.Top >= ZeroLine - 0.01,
+      Format('the label reaching up to %.1f must stay below the zero line at %.1f', [Box.Top, ZeroLine]));
   finally
     Plot.Free;
   end;
