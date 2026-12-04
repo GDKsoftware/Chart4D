@@ -184,6 +184,12 @@ begin
   Chart.Plot.LegendPosition := TLegendPosition.Top;
   Chart.Plot.LegendReversed := False;
   Chart.Plot.ValueLabels := TValueLabelMode.None;
+  Chart.Plot.ValueLabelOverlap := TValueLabelOverlap.Hide;
+  Chart.Plot.ValueLabelSpacing := 0;
+  Chart.Plot.ValueLabelColor := TValueLabelColor.Text;
+  Chart.Plot.ValueLabelDistance := DefaultValueLabelDistance;
+  Chart.Plot.BarValueLabelPosition := TBarValueLabelPosition.Auto;
+  Chart.Plot.Style := TChartStyle.Default;
   Chart.Plot.HighlightedSeriesIndex := NoHighlightedSeries;
   Chart.Plot.DonutCenterText := '';
   Chart.Plot.SegmentLabelPosition := TSegmentLabelPosition.Inside;
@@ -195,6 +201,7 @@ begin
   Chart.Plot.YAxis := TAxisOptions.Default;
 
   Sample.Build(Chart.Plot);
+  Chart.TooltipFormat := Sample.TooltipFormat;
 
   LabelExplanation.Caption := Sample.Explanation;
   SizeExplanationToText;

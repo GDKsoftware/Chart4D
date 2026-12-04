@@ -41,6 +41,7 @@ uses
   Chart4D.Types,
   Chart4D.Consts,
   Chart4D.Axis,
+  Chart4D.Style,
   Chart4D.Plot,
   Chart4D.Canvas.Interfaces,
   Chart4D.FMX,
@@ -189,6 +190,12 @@ begin
   Plot.LegendPosition := TLegendPosition.Top;
   Plot.LegendReversed := False;
   Plot.ValueLabels := TValueLabelMode.None;
+  Plot.ValueLabelOverlap := TValueLabelOverlap.Hide;
+  Plot.ValueLabelSpacing := 0;
+  Plot.ValueLabelColor := TValueLabelColor.Text;
+  Plot.ValueLabelDistance := DefaultValueLabelDistance;
+  Plot.BarValueLabelPosition := TBarValueLabelPosition.Auto;
+  Plot.Style := TChartStyle.Default;
   Plot.HighlightedSeriesIndex := NoHighlightedSeries;
   Plot.DonutCenterText := '';
   Plot.SegmentLabelPosition := TSegmentLabelPosition.Inside;
@@ -200,6 +207,7 @@ begin
   Plot.YAxis := TAxisOptions.Default;
 
   Sample.Build(Plot);
+  Chart.TooltipFormat := Sample.TooltipFormat;
 
   LabelExplanation.Text := Sample.Explanation;
   MemoCode.Text := Sample.Code;

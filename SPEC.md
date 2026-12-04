@@ -2754,7 +2754,11 @@ it, and has an
 demonstrate the publication footer. A sample can also carry a `Decorate` procedure, which
 the form calls from the control's `OnAfterRender` (4.31), and the code of that handler
 after its build code; "Donut, one segment emphasised" uses it to draw a band beside the
-largest segment from the layout's sector data. Demo data: published real-world figures, World Bank
+largest segment from the layout's sector data. A sample can also carry a `TooltipFormat`,
+which the form assigns to the control (4.33) and whose assignment the fragment shows after
+its build code; "Tooltip format" uses it. Before each build the form resets the plot,
+its `Style` included, so a sample that sets borders or value label options leaves nothing
+behind for the next one. Demo data: published real-world figures, World Bank
 World Development Indicators for most samples, the electricity mix from Ember via Our
 World in Data, and the temperature series from Met Office Hadley Centre HadCRUT5, each
 credited in its chart's `Source` footer.
