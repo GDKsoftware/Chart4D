@@ -280,6 +280,33 @@ end;
 The tooltip text takes the footer's size, `Style.CaptionFontSize`. Set
 `Style.TooltipFontSize` to give it a size of its own.
 
+By default the tooltip shows the series name and `category: value`. `TooltipFormat` sets
+your own text, with `{Series}`, `{Category}`, `{Value}` and `{Percentage}`, and `\n` for a
+new line, so it also works from the Object Inspector:
+
+```pascal
+Chart.TooltipFormat := '{Category}\n{Value} ({Percentage}%)';
+```
+
+`{Value}` is formatted like the value axis. `{Percentage}` is the share of the total on a
+pie or donut and of the stack on a stacked bar, with the decimals of `SegmentLabelDecimals`,
+and empty on other charts. Placeholders match in any letter case; anything else, an unknown
+placeholder included, is shown as typed.
+
+For full control, `OnTooltipText` hands you the hovered point and the text about to be
+shown. Assign `Text` to replace it, or empty it to show no box:
+
+```pascal
+Chart.OnTooltipText := ChartTooltipText;
+
+procedure TFormMain.ChartTooltipText(Sender: TObject; const Info: TChartHitInfo;
+                                     var Text: string);
+begin
+  if Info.PointIndex = 0 then
+    Text := Format('%s%sThe first year we measured', [Text, sLineBreak]);
+end;
+```
+
 `SaveToPng` never draws a tooltip, so an export is always clean.
 
 ## Drawing your own additions
@@ -371,10 +398,10 @@ FPainter.Paint(PaintBox.Canvas, TRect.Create(200, 0, PaintBox.Width, PaintBox.He
 ```
 
 The painter does not own the plot: free the painter first, then the plot. It takes over
-`Plot.OnChanged` so that every change repaints. `FPainter.View` also carries `ShowTooltips` and
-`OnDataPointHover`. In FireMonkey, `Chart4D.FMX` has a `TChartPainter` with the same shape;
-call its `Paint` from `OnPaint`, passing the `ARect` it receives, and map `OnRepaintRequest`
-to `Repaint`.
+`Plot.OnChanged` so that every change repaints. `FPainter.View` also carries `ShowTooltips`,
+`TooltipFormat`, `OnDataPointHover` and `OnTooltipText`. In FireMonkey, `Chart4D.FMX` has a
+`TChartPainter` with the same shape; call its `Paint` from `OnPaint`, passing the `ARect` it
+receives, and map `OnRepaintRequest` to `Repaint`.
 
 ## Export
 
@@ -468,8 +495,9 @@ search path, then create the control in code.
 Drop a `TChart4D` on a form and the Object Inspector carries the settings that hold a
 single value: `Kind`, `Title`, `Subtitle`, `TitleAlignment`, `SubtitleAlignment`, `Source`,
 `Orientation`, `StackMode`, `LegendPosition`, `LegendReversed`, `LegendForSingleItem`,
-`ValueLabels`, `HighlightedSeriesIndex`, `DonutCenterText` and `ShowTooltips`. Each one
-mirrors the property of the same name on `Plot`, so setting it in the designer and setting
+`ValueLabels`, `HighlightedSeriesIndex`, `DonutCenterText`, `ShowTooltips` and
+`TooltipFormat`. Each one mirrors the property of the same name on `Plot`, or, for the two
+tooltip settings, on the control's `TChartView`, so setting it in the designer and setting
 it in code do the same thing.
 
 Series, categories and annotations stay in code. They are lists rather than single values

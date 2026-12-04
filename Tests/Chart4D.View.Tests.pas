@@ -44,14 +44,22 @@ type
     FAfterRenderCount: Integer;
     FAfterRenderSender: TObject;
     FAfterRenderLayout: TChartRenderLayout;
+    FTooltipTextCount: Integer;
+    FTooltipTextSender: TObject;
+    FTooltipTextInfo: TChartHitInfo;
+    FTooltipTextReceived: string;
+    FTooltipTextReplacement: string;
 
     procedure HandleDataPointHover(Sender: TObject; const Info: TChartHitInfo);
     procedure HandleRepaintRequest(Sender: TObject);
     procedure HandleAfterRenderDrawingAMarker(Sender: TObject; const Canvas: IChartCanvas;
                                               const Layout: TChartRenderLayout);
+    procedure HandleTooltipTextReplacingIt(Sender: TObject; const Info: TChartHitInfo; var Text: string);
     function RenderCallCount(const Width, Height: Single): NativeInt;
     function FirstBarTarget: TChartHitTarget;
+    function DataPointTarget(const Index: Integer): TChartHitTarget;
     procedure HoverFirstBar;
+    procedure HoverBar(const Index: Integer);
 
   public
     [Setup]
@@ -115,6 +123,24 @@ type
     procedure DrawOverlay_ValueAxisFormatting_TooltipReadsTheWayTheAxisDoes;
 
     [Test]
+    procedure DrawOverlay_TooltipFormatSet_DrawsTheFormattedText;
+
+    [Test]
+    procedure DrawOverlay_TooltipFormatWithPercentageOnPie_DrawsTheShare;
+
+    [Test]
+    procedure OnTooltipText_DataPointHovered_ReceivesThePointAndTheDefaultText;
+
+    [Test]
+    procedure OnTooltipText_TooltipFormatSet_ReceivesTheFormattedText;
+
+    [Test]
+    procedure OnTooltipText_TextAssigned_ReplacesTheTooltip;
+
+    [Test]
+    procedure OnTooltipText_TextEmptied_DrawsTheHighlightWithoutABox;
+
+    [Test]
     procedure Destroy_ReleasesPlotOnChanged;
 
     [Test]
@@ -166,6 +192,11 @@ begin
   FAfterRenderCount := 0;
   FAfterRenderSender := nil;
   FAfterRenderLayout := Default(TChartRenderLayout);
+  FTooltipTextCount := 0;
+  FTooltipTextSender := nil;
+  FTooltipTextInfo := Default(TChartHitInfo);
+  FTooltipTextReceived := '';
+  FTooltipTextReplacement := '';
 end;
 
 procedure TChartViewTests.TearDown;
@@ -201,6 +232,19 @@ begin
   Canvas.DrawLine(0, 0, Layout.Width, Layout.Height, MarkerColor, 1, False);
 end;
 
+/// <summary>
+/// Records the event and what it received, then replaces the text with
+/// <c>FTooltipTextReplacement</c>.
+/// </summary>
+procedure TChartViewTests.HandleTooltipTextReplacingIt(Sender: TObject; const Info: TChartHitInfo; var Text: string);
+begin
+  Inc(FTooltipTextCount);
+  FTooltipTextSender := Sender;
+  FTooltipTextInfo := Info;
+  FTooltipTextReceived := Text;
+  Text := FTooltipTextReplacement;
+end;
+
 function TChartViewTests.RenderCallCount(const Width, Height: Single): NativeInt;
 begin
   const Canvas = TRecordingCanvas.Create;
@@ -211,19 +255,29 @@ end;
 
 function TChartViewTests.FirstBarTarget: TChartHitTarget;
 begin
+  Result := DataPointTarget(0);
+end;
+
+function TChartViewTests.DataPointTarget(const Index: Integer): TChartHitTarget;
+begin
   { The recording canvas measures text deterministically, so an independent render at the
     view's size lays the bars out at exactly the pixels the view hit-tests against. }
   const CanvasReference: IChartCanvas = TRecordingCanvas.Create;
   var HitMap: TArray<TChartHitTarget>;
   TChartRenderer.Render(FPlot, CanvasReference, ViewWidth, ViewHeight, HitMap);
-  Assert.IsTrue(Length(HitMap) > 0, 'The fixture plot must produce hit targets');
-  Result := HitMap[0];
+  Assert.IsTrue(Length(HitMap) > Index, 'The fixture plot must produce a hit target for every data point');
+  Result := HitMap[Index];
 end;
 
 procedure TChartViewTests.HoverFirstBar;
 begin
+  HoverBar(0);
+end;
+
+procedure TChartViewTests.HoverBar(const Index: Integer);
+begin
   RenderCallCount(ViewWidth, ViewHeight);
-  const Target = FirstBarTarget;
+  const Target = DataPointTarget(Index);
   FView.MouseMove(Target.Bounds.CenterPoint.X, Target.Bounds.CenterPoint.Y);
 end;
 
@@ -414,6 +468,99 @@ begin
 
   Assert.IsTrue(Canvas.HasTextEqualTo('Netherlands: 40,000.0'),
     'The tooltip must group and round its value exactly as the value axis does');
+end;
+
+procedure TChartViewTests.DrawOverlay_TooltipFormatSet_DrawsTheFormattedText;
+begin
+  FView.TooltipFormat := '{Category} - {Value}';
+  HoverBar(1);
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.AreEqual(1, Canvas.CountOfKind(TCanvasCallKind.DrawText), 'The format holds a single line');
+  Assert.IsTrue(Canvas.HasTextEqualTo('Belgium - 80.7'), 'The tooltip must follow TooltipFormat');
+end;
+
+procedure TChartViewTests.DrawOverlay_TooltipFormatWithPercentageOnPie_DrawsTheShare;
+begin
+  FPlot.Kind := TChartKind.Pie;
+  FPlot.ClearSeries;
+  FPlot.AddSeries('Share', [1, 1, 2]);
+  FView.TooltipFormat := '{Category}\n{Value} ({Percentage}%)';
+  RenderCallCount(ViewWidth, ViewHeight);
+  const Wedge = DataPointTarget(2);
+  FView.MouseMove(Wedge.Info.AnchorX, Wedge.Info.AnchorY);
+  const Canvas = TRecordingCanvas.Create;
+  const OverlayReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(OverlayReference, ViewWidth, ViewHeight);
+
+  Assert.IsTrue(Canvas.HasTextEqualTo('France'), 'The first line holds the category');
+  Assert.IsTrue(Canvas.HasTextEqualTo('2 (50%)'), 'The second line holds the value and its share of the pie');
+end;
+
+procedure TChartViewTests.OnTooltipText_DataPointHovered_ReceivesThePointAndTheDefaultText;
+begin
+  FView.OnTooltipText := HandleTooltipTextReplacingIt;
+  FTooltipTextReplacement := 'Replaced';
+  HoverBar(2);
+  const CanvasReference: IChartCanvas = TRecordingCanvas.Create;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.AreEqual(1, FTooltipTextCount, 'Drawing the tooltip fires the event once');
+  Assert.AreSame(FView, FTooltipTextSender, 'The view is the sender');
+  Assert.AreEqual(2, FTooltipTextInfo.PointIndex, 'The event must report the hovered bar');
+  Assert.AreEqual(0, FTooltipTextInfo.SeriesIndex);
+  Assert.AreEqual('2020', FTooltipTextInfo.SeriesName);
+  Assert.AreEqual('France', FTooltipTextInfo.CategoryLabel);
+  Assert.AreEqual(82.2, FTooltipTextInfo.Value, 0.0001);
+  Assert.AreEqual('2020' + sLineBreak + 'France: 82.2', FTooltipTextReceived,
+    'Without a TooltipFormat the event receives the default text');
+end;
+
+procedure TChartViewTests.OnTooltipText_TooltipFormatSet_ReceivesTheFormattedText;
+begin
+  FView.OnTooltipText := HandleTooltipTextReplacingIt;
+  FView.TooltipFormat := '{Series}: {Value}';
+  HoverFirstBar;
+  const CanvasReference: IChartCanvas = TRecordingCanvas.Create;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.AreEqual('2020: 81.4', FTooltipTextReceived);
+end;
+
+procedure TChartViewTests.OnTooltipText_TextAssigned_ReplacesTheTooltip;
+begin
+  FView.OnTooltipText := HandleTooltipTextReplacingIt;
+  FTooltipTextReplacement := 'Netherlands' + sLineBreak + 'Highest in 2020';
+  HoverFirstBar;
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.AreEqual(2, Canvas.CountOfKind(TCanvasCallKind.DrawText), 'Only the replacement is drawn');
+  Assert.IsTrue(Canvas.HasTextEqualTo('Netherlands'));
+  Assert.IsTrue(Canvas.HasTextEqualTo('Highest in 2020'));
+end;
+
+procedure TChartViewTests.OnTooltipText_TextEmptied_DrawsTheHighlightWithoutABox;
+begin
+  FView.OnTooltipText := HandleTooltipTextReplacingIt;
+  FTooltipTextReplacement := '';
+  HoverFirstBar;
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.AreEqual(1, Canvas.CountOfKind(TCanvasCallKind.FillCircle), 'The hovered bar keeps its highlight');
+  Assert.AreEqual(0, Canvas.CountOfKind(TCanvasCallKind.FillRect), 'An empty text draws no box');
+  Assert.AreEqual(0, Canvas.CountOfKind(TCanvasCallKind.DrawText));
 end;
 
 procedure TChartViewTests.Destroy_ReleasesPlotOnChanged;

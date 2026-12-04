@@ -20,7 +20,8 @@ logarithmic value axes (4.15) and date axes (4.16). PNG export
 with publication finishing: left-aligned title/subtitle by default, footer with source text (left),
 a full-width separator line above the footer, and an optional logo (right). Default
 export size 640x450 pixels. Hover interaction on both controls: nearest data point
-highlighting with an in-chart tooltip (see 4.11), on by default.
+highlighting with an in-chart tooltip (see 4.11), on by default, whose text can be
+formatted or replaced (4.33).
 
 Out of scope for v1: facets/small multiples, zoom/pan, 3D, design-time component
 registration (runtime creation only), animation.
@@ -363,6 +364,8 @@ type
                                const LocaleName: string; const Decimals: Integer): string; overload; static;
     class function FormatPercentage(const Proportion: Double;
                                     const Options: TAxisOptions): string; static;
+    class function FormatPercentageNumber(const Percentage: Double;
+                                          const Options: TAxisOptions): string; static;
     class function BuildLabels(const Breaks: TArray<Double>;
                                const Options: TAxisOptions): TArray<string>; static;
     class function LogBreaks(const MinValue, MaxValue: Double;
@@ -788,6 +791,7 @@ type
     property HighlightedSeriesIndex: Integer default NoHighlightedSeries;
     property DonutCenterText: string;
     property ShowTooltips: Boolean default True;
+    property TooltipFormat: string;                // see 4.33
     property Align;
     property Anchors;
     property Constraints;
@@ -799,6 +803,7 @@ type
     property Visible;
     property OnDataPointHover: TChartHoverEvent;
     property OnAfterRender: TChartRenderEvent;     // see 4.31
+    property OnTooltipText: TChartTooltipTextEvent; // see 4.33
     property OnClick;
     property OnDblClick;
     property OnMouseDown;
@@ -821,7 +826,7 @@ through a second `TGdiPlusChartCanvas` on the target canvas' `HDC`, created only
 `View.HasOverlay` is true. `TChart4D` owns its plot and a painter on that plot, and passes
 `Paint`, `Resize`, `MouseMove` and `CM_MOUSELEAVE` on to the painter. It maps the view's
 `OnRepaintRequest` to `Invalidate`, so the control repaints on `Plot.OnChanged`, and re-fires
-the view's `OnDataPointHover` and `OnAfterRender` with the control as `Sender`. The protected
+the view's `OnDataPointHover`, `OnAfterRender` and `OnTooltipText` with the control as `Sender`. The protected
 `RenderChartToBackBuffer` passes the call on to `TChartPainter.RenderToBackBuffer`.
 
 ### 4.10 Chart4D.FMX.pas (Source\FMX)
@@ -859,7 +864,8 @@ type
     // The same mirrored plot settings as the VCL control (4.9), followed by the FMX
     // control properties: Align, Anchors, ClipChildren, Cursor, Enabled, Height, HitTest,
     // Margins, Opacity, Padding, Position, RotationAngle, RotationCenter, Scale, Size,
-    // Visible, Width, the mouse events, OnDataPointHover and OnAfterRender (4.31).
+    // Visible, Width, the mouse events, OnDataPointHover, OnAfterRender (4.31) and
+    // OnTooltipText (4.33).
   end;
 ```
 
@@ -875,7 +881,7 @@ start; `Paint` expects `TargetCanvas` to be inside a scene already, as it is dur
 control's `Paint`, and stretches the buffer to `Width` x `Height`. `TChart4D` owns its plot
 and a painter on that plot, and passes `Paint`, `Resize`, `MouseMove` and `DoMouseLeave` on
 to the painter. It maps the view's `OnRepaintRequest` to `Repaint`, so the control repaints
-on `Plot.OnChanged`, and re-fires the view's `OnDataPointHover` and `OnAfterRender` with the
+on `Plot.OnChanged`, and re-fires the view's `OnDataPointHover`, `OnAfterRender` and `OnTooltipText` with the
 control as `Sender`. The protected `RenderChartToBackBuffer` passes the call on to
 `TChartPainter.RenderToBackBuffer`.
 
@@ -895,6 +901,8 @@ type
     SeriesName: string;
     CategoryLabel: string;   // category label, or formatted X value for Line/Area
     Value: Double;
+    HasPercentage: Boolean;  // a share of a total: pie/donut wedge, stack segment (4.33)
+    Percentage: Double;      // that share in percent, e.g. 45.5; 0 without one
     AnchorX: Single;         // pixel anchor of the data point / bar
     AnchorY: Single;
     Color: TAlphaColor;      // resolved series color
@@ -930,25 +938,31 @@ type
   public
     class function FindTarget(const HitMap: TArray<TChartHitTarget>;
                               const X, Y: Single; out Info: TChartHitInfo): Boolean; static;
+    class function BuildText(const Info: TChartHitInfo; const TooltipFormat: string;
+                             const ValueOptions: TAxisOptions;
+                             const PercentageDecimals: Integer): string; static;   // see 4.33
     class procedure Draw(const Canvas: IChartCanvas; const Style: TChartStyle;
                          const Info: TChartHitInfo;
                          const Width, Height: Single;
                          const LocaleName: string = '';
                          const Decimals: Integer = AutomaticDecimals;
-                         const UseThousandSeparator: Boolean = False); static;
+                         const UseThousandSeparator: Boolean = False); overload; static;
+    class procedure Draw(const Canvas: IChartCanvas; const Style: TChartStyle;
+                         const Info: TChartHitInfo; const Text: string;
+                         const Width, Height: Single); overload; static;          // see 4.33
   end;
 ```
 
-`Draw`'s trailing `LocaleName` parameter defaults to `''` (invariant). When non-empty it
-is used to format `Info.Value` in
-`BuildLines` via the locale `TAxisScale.FormatValue` overload (4.14) instead of the
-invariant one; callers pass the hovered axis' `LocaleName` (typically `Plot.YAxis
+The first `Draw` overload draws the default text of `BuildText` (4.33) through the second.
+Its trailing `LocaleName` parameter defaults to `''` (invariant). When non-empty it
+is used to format `Info.Value` via the locale `TAxisScale.FormatValue` overload (4.14)
+instead of the invariant one; callers pass the hovered axis' `LocaleName` (typically `Plot.YAxis
 .LocaleName`). `Decimals` follows it and defaults to `AutomaticDecimals`; it fixes how
 many decimals `Info.Value` is shown with (4.27). `UseThousandSeparator` follows that and
 defaults to `False`; it groups that value's digits. The three are the value axis' own
 number formatting, and a caller passes all three from that one axis, so a tooltip reads
-the way the axis beside it does: `TChartView.DrawOverlay` passes `Plot.YAxis.LocaleName`,
-`Plot.YAxis.Decimals` and `Plot.YAxis.UseThousandSeparator`. `TChartHitTarget` carries sector fields for `Pie`/`Donut` hit-testing, and
+the way the axis beside it does: `TChartView.DrawOverlay` passes `Plot.YAxis` to `BuildText`,
+which formats the value with its `LocaleName`, `Decimals` and `UseThousandSeparator`. `TChartHitTarget` carries sector fields for `Pie`/`Donut` hit-testing, and
 `TChartTooltip`'s private `TargetContainsPoint` has a branch for them; both are
 specified in 4.23, the section that introduces sectors, rather than here.
 
@@ -986,6 +1000,8 @@ Both controls (`Chart4D.VCL.pas`, `Chart4D.FMX.pas`):
   only the back buffer, the canvas adapter, and `Invalidate` versus `Repaint` differ.
 - `ShowTooltips` reads and writes `View.ShowTooltips`; the control's `OnDataPointHover` is
   fired with the control, not the view, as `Sender`.
+- `TooltipFormat` reads and writes `View.TooltipFormat`, and `OnTooltipText` is fired with
+  the control as `Sender` (4.33).
 - The three core units are part of `Chart4D_R.dpk`/`.dproj`.
 
 ### 4.12 Value labels
@@ -1574,7 +1590,8 @@ These fields default to `False`/`0` via the `Default(TChartHitTarget)` pattern
 used everywhere a target is built, so a plain `Bounds`/`Center`/`Radius`
 target never carries stray sector data. One sector target per wedge: `Center`, `InnerRadius := 0`,
 `OuterRadius`, `StartAngle`, `SweepAngle` as computed above; `Info.SeriesName := ''`,
-`Info.CategoryLabel := Categories[i]`, `Info.Value := Values[i]`, `Info.Color :=
+`Info.CategoryLabel := Categories[i]`, `Info.Value := Values[i]`, `Info.Percentage :=
+(Values[i] / Total) * 100` with `Info.HasPercentage := True` (4.33), `Info.Color :=
 CategoryColor(i)`, and `Info.AnchorX`/`AnchorY` set to the same mid-angle,
 `(InnerRadius + OuterRadius) / 2`-from-center point used for the segment label, so
 `TChartTooltip.Draw`'s existing highlight-circle code (4.11) needs no change.
@@ -1638,10 +1655,12 @@ type
     procedure MouseLeave;
     property Plot: TChartPlot read ...;
     property ShowTooltips: Boolean read ... write ...;     // default True
+    property TooltipFormat: string read ... write ...;     // default ''; see 4.33
     property HasOverlay: Boolean read ...;
     property OnDataPointHover: TChartHoverEvent read ... write ...;
     property OnRepaintRequest: TNotifyEvent read ... write ...;
     property OnAfterRender: TChartRenderEvent read ... write ...;   // see 4.31
+    property OnTooltipText: TChartTooltipTextEvent read ... write ...;   // see 4.33
   end;
 ```
 
@@ -1656,7 +1675,7 @@ type
   nothing otherwise. `RenderSnapshot` draws and fires `OnAfterRender` whatever the state of
   the last render, and leaves that render and the hit map alone, for an export at any size.
 - `DrawOverlay` draws `TChartTooltip.Draw` (4.11) with `Plot.Style`, the hovered point and
-  `Plot.YAxis.LocaleName` when `HasOverlay` is true (`ShowTooltips` and a hovered point), and
+  the tooltip text of 4.33 when `HasOverlay` is true (`ShowTooltips` and a hovered point), and
   nothing otherwise. It is meant for the screen canvas after the cached render has been
   copied there, so the tooltip never ends up in the cache.
 - `MouseMove` and `MouseLeave` pass the pointer on to the hover state. When that reports a
@@ -1722,8 +1741,8 @@ procedure that calls `RegisterComponents('Chart4D', [TChart4D])` and registers a
 editor, `TChart4DSelectionEditor`, whose `RequiresUnits` adds `Chart4D.Types` and
 `Chart4D.Canvas.Interfaces` to the uses clause of a form that holds a `TChart4D`. The form
 designer adds only the units that declare the control and its ancestors, while
-`OnDataPointHover` and `OnAfterRender` take `TChartHitInfo`, `IChartCanvas` and
-`TChartRenderLayout` from those two units, so without the editor a handler created from
+`OnDataPointHover`, `OnAfterRender` and `OnTooltipText` take `TChartHitInfo`,
+`IChartCanvas`, `TChartRenderLayout` and `TChartTooltipTextEvent` from those two units, so without the editor a handler created from
 the Object Inspector would not compile. Each package declares its own editor: both design
 packages load into the IDE together, and a unit can be contained in only one of them. They
 are compiled into
@@ -1876,6 +1895,8 @@ number of decimals of the percentage in every mode that shows one, with the mean
 (`AutomaticDecimals` is a whole percent). The percentage takes `YAxis.LocaleName` and
 `YAxis.UseThousandSeparator`, as the tooltip does, but never `YAxis.Decimals`: a pie has no
 value axis on screen, so its decimals would be set somewhere the reader cannot see.
+The `{Percentage}` of a tooltip uses the same decimals (4.33), so a tooltip and the label on
+the wedge under it show the same share.
 
 `TChartPlot` also carries `SegmentLabelPosition: TSegmentLabelPosition`, default `Inside`,
 where the labels go: `Inside` on their own wedges, or
@@ -2100,6 +2121,56 @@ share, with the meaning of 4.27 (`AutomaticDecimals` is a whole percent). The sh
 `TChart4D` (VCL and FMX) publishes both as `LegendLabels` and `LegendLabelDecimals`, and the
 design-time preview (4.26) copies them.
 
+### 4.33 Tooltip text
+
+The tooltip text can be set with a format string or replaced in code. Highcharts offers the
+same pair: `tooltip.pointFormat` with placeholders such as `{series.name}` and
+`{point.percentage}`, and a `formatter` callback that returns the text.
+
+`TChartView` carries `TooltipFormat: string`, default `''`, and `TChart4D` (VCL and FMX)
+publishes it as `TooltipFormat`, reading and writing `View.TooltipFormat`. An empty format
+keeps the default text of 4.11 exactly, including the single line for a blank category. A
+non-empty format is the tooltip text with four placeholders filled in:
+
+- `{Series}`: `Info.SeriesName`.
+- `{Category}`: `Info.CategoryLabel`.
+- `{Value}`: `Info.Value`, formatted by `TAxisScale.FormatAxisValue` with `Plot.YAxis`, as the
+  default text and the value axis do.
+- `{Percentage}`: `Info.Percentage`, formatted by `TAxisScale.FormatPercentageNumber` with
+  `Plot.YAxis` and `SegmentLabelDecimals` (4.29): the number only, so the format writes its
+  own `%`. Empty for a point without a share.
+
+The two characters `\n` start a new line, since the Object Inspector cannot hold a line
+break. Placeholders match in any letter case, as Delphi identifiers do. Anything else stays
+as typed, an unknown placeholder such as `{Country}` included, so a typing error shows up in
+the tooltip. An empty value leaves its placeholder empty and the rest of the line as it is.
+`TChartTooltip.BuildText(Info, TooltipFormat, ValueOptions, PercentageDecimals)` makes the
+text, its lines separated by `sLineBreak`.
+
+`TChartHitInfo.HasPercentage` and `Percentage` (4.11) carry the share. The renderer sets them
+where a point is a share of a total: a `Pie` or `Donut` wedge, of the total of the series
+(4.23), and a `StackedBar` segment, of the sum of its category's values over all series, in
+either `StackMode`. A zero total has no shares. Every other kind leaves `HasPercentage`
+`False`.
+
+In `Chart4D.Types.pas`:
+
+```pascal
+type
+  TChartTooltipTextEvent = procedure(Sender: TObject; const Info: TChartHitInfo;
+                                     var Text: string) of object;
+```
+
+`TChartView.OnTooltipText` fires each time `DrawOverlay` draws the tooltip, with the hovered
+point and the text from `TooltipFormat` or the default, and the view as `Sender`. What the
+handler leaves in `Text` is drawn; lines are separated by `sLineBreak` or a line feed.
+`TChart4D` publishes it as `OnTooltipText` and fires it with the control as `Sender`. An
+empty `Text` keeps the highlight circle on the point and draws no box, so a handler can turn
+the tooltip off for some points and still show which one is hovered.
+
+The second `TChartTooltip.Draw` overload (4.11) draws a given text, one line per line of the
+text, and only the highlight when the text is empty.
+
 ## 5. Tests (Tests\, DUnitX)
 
 Console project `Chart4D.Tests.dpr` + `build.bat` (dcc32; the RAD Studio location is
@@ -2153,7 +2224,14 @@ read from the `BDS` environment variable, defaulting to
   is transparent (4.29); a
   sector target (4.23) is found by `FindTarget` when the point falls between its inner
   and outer radius and within its angular span, including a case straddling the 0/360
-  wraparound, and misses when outside either bound.
+  wraparound, and misses when outside either bound. A pie wedge carries its share of the total
+  and a stacked segment its share of its own stack, while a line point has none; `BuildText`
+  (4.33) with an empty format gives the default text, also for a blank category, fills every
+  placeholder in any letter case, keeps an unknown placeholder and plain text as typed, turns
+  `\n` into a line break, leaves `{Percentage}` empty without a share, formats the value
+  through the value options and the percentage with its own decimals, and fills the stacked
+  bar of 4.11 with an empty category; the text overload of `Draw` draws one line per line and
+  only the highlight for an empty text.
 - `Chart4D.Preview.Tests.pas`: `TChartPreview.FillFrom` (4.26) carries the text and layout
   settings over, `SegmentLabels`, `SegmentLabelDecimals` and `SegmentLabelPosition` among them (4.29), as well as `LegendLabels` and `LegendLabelDecimals` (4.32), gives a scatter series its X values and a range series its end values,
   adds a second series for `GroupedBar`, and refilling replaces the sample instead of
@@ -2175,7 +2253,11 @@ read from the `BDS` environment variable, defaulting to
   layout reports the render's size, one data point per bar, and the first bar where an
   independent render puts it. `RenderSnapshot` draws and fires while the last render is
   still valid, leaves that render valid, and a snapshot at half the size leaves hover
-  tracking on the bars at their size on screen.
+  tracking on the bars at their size on screen. `DrawOverlay` follows `TooltipFormat`, also
+  with a percentage on a pie, and `OnTooltipText` (4.33) fires once per drawn tooltip with the
+  view as `Sender`, the hovered point's index, series and category, and the default or
+  formatted text; the text it assigns replaces the tooltip, and an empty text leaves the
+  highlight without a box.
 - `Chart4D.Axis.Tests.pas` also covers: the `LocaleName` overload of `FormatValue` against at
   least one non-invariant locale, and that the 2-argument overload's output is unchanged
   (4.14); `LogBreaks` against a known span (e.g. `LogBreaks(5, 3000, 10) =
@@ -2185,7 +2267,8 @@ read from the `BDS` environment variable, defaulting to
   (4.16); the `Decimals` overloads of `FormatValue` (padding, zero decimals, thousand
   separator, the 15-decimal cap, the locale overload) and that `AutomaticDecimals` matches
   the 2-argument overload, `BuildLabels` at a fixed decimal count, and `FormatPercentage`
-  at its automatic whole percent, at one decimal and through a locale (4.27).
+  at its automatic whole percent, at one decimal and through a locale (4.27), and
+  `FormatPercentageNumber` at automatic and one decimal, without the '%' (4.33).
 - `Chart4D.Plot.Tests.pas` also covers: `SeriesColor` returns `ChartLightGrey` for every
   index except `HighlightedSeriesIndex`, and is unchanged at `-1` (4.13); `AddRangeSeries`/
   `AddArrowSeries` set `Kind`/`Orientation`/`Values`/`EndValues` like `AddDumbbellSeries`;

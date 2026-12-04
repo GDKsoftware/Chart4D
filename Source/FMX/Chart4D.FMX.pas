@@ -163,13 +163,17 @@ type
     FDesignPainter: TChartPainter;
     FOnDataPointHover: TChartHoverEvent;
     FOnAfterRender: TChartRenderEvent;
+    FOnTooltipText: TChartTooltipTextEvent;
 
     procedure RenderForExport(const Canvas: FMX.Graphics.TCanvas; const Width, Height: Single);
     procedure ViewDataPointHover(Sender: TObject; const Info: TChartHitInfo);
     procedure ViewRepaintRequest(Sender: TObject);
     procedure ViewAfterRender(Sender: TObject; const Canvas: IChartCanvas; const Layout: TChartRenderLayout);
+    procedure ViewTooltipText(Sender: TObject; const Info: TChartHitInfo; var Text: string);
     function GetShowTooltips: Boolean;
     procedure SetShowTooltips(const Value: Boolean);
+    function GetTooltipFormat: string;
+    procedure SetTooltipFormat(const Value: string);
     function GetTitle: string;
     procedure SetTitle(const Value: string);
     function GetSubtitle: string;
@@ -285,6 +289,12 @@ type
     property DonutCenterText: string read GetDonutCenterText write SetDonutCenterText;
     /// <summary>Whether the hover tooltip is drawn during <c>Paint</c>. Default <c>True</c>.</summary>
     property ShowTooltips: Boolean read GetShowTooltips write SetShowTooltips default True;
+    /// <summary>
+    /// The tooltip text with <c>{Series}</c>, <c>{Category}</c>, <c>{Value}</c> and
+    /// <c>{Percentage}</c>, and <c>\n</c> for a line break. Empty keeps the default text.
+    /// Mirrors <c>View.TooltipFormat</c>.
+    /// </summary>
+    property TooltipFormat: string read GetTooltipFormat write SetTooltipFormat;
 
     property Align;
     property Anchors;
@@ -312,6 +322,11 @@ type
     /// and every data point are. Do not change the plot here: that draws the chart again.
     /// </summary>
     property OnAfterRender: TChartRenderEvent read FOnAfterRender write FOnAfterRender;
+    /// <summary>
+    /// Fired each time the tooltip is drawn, with the hovered data point and the text it is
+    /// about to show. Assign <c>Text</c> to show something else, or empty it to show no box.
+    /// </summary>
+    property OnTooltipText: TChartTooltipTextEvent read FOnTooltipText write FOnTooltipText;
     property OnClick;
     property OnDblClick;
     property OnMouseDown;
@@ -607,6 +622,7 @@ begin
   FPainter.View.OnDataPointHover := ViewDataPointHover;
   FPainter.View.OnRepaintRequest := ViewRepaintRequest;
   FPainter.View.OnAfterRender := ViewAfterRender;
+  FPainter.View.OnTooltipText := ViewTooltipText;
   HitTest := True;
   SetBounds(0, 0, DefaultExportWidth, DefaultExportHeight);
 end;
@@ -628,6 +644,16 @@ end;
 procedure TChart4D.SetShowTooltips(const Value: Boolean);
 begin
   FPainter.View.ShowTooltips := Value;
+end;
+
+function TChart4D.GetTooltipFormat: string;
+begin
+  Result := FPainter.View.TooltipFormat;
+end;
+
+procedure TChart4D.SetTooltipFormat(const Value: string);
+begin
+  FPainter.View.TooltipFormat := Value;
 end;
 
 function TChart4D.GetTitle: string;
@@ -885,6 +911,12 @@ procedure TChart4D.ViewAfterRender(Sender: TObject; const Canvas: IChartCanvas; 
 begin
   if Assigned(FOnAfterRender) then
     FOnAfterRender(Self, Canvas, Layout);
+end;
+
+procedure TChart4D.ViewTooltipText(Sender: TObject; const Info: TChartHitInfo; var Text: string);
+begin
+  if Assigned(FOnTooltipText) then
+    FOnTooltipText(Self, Info, Text);
 end;
 
 end.

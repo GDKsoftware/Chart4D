@@ -381,6 +381,12 @@ type
     class function BuildInfo(const SeriesIndex, PointIndex: Integer; const SeriesName, CategoryLabel: string;
                              const Value: Double; const AnchorPoint: TPointF;
                              const Color: TAlphaColor): TChartHitInfo; static;
+    /// <summary>
+    /// Returns <c>Info</c> with <c>Value</c>'s share of <c>Total</c> as its percentage, for a
+    /// point that is part of a whole. A zero <c>Total</c> has no shares, and leaves
+    /// <c>Info</c> without one.
+    /// </summary>
+    class function WithPercentage(const Info: TChartHitInfo; const Value, Total: Double): TChartHitInfo; static;
 
     /// <summary>Adds a circular target of <c>DefaultRadius</c> at <c>Center</c>.</summary>
     procedure AddCircle(const Center: TPointF; const Info: TChartHitInfo); overload;
@@ -895,7 +901,7 @@ type
     function SegmentValue(const RawValue, Total: Double): Double;
     procedure DrawColumn(const CategoryIndex: Integer; const BarWidth: Single);
     procedure DrawSegment(const SeriesIndex, CategoryIndex: Integer; const SeriesName: string;
-                          const CategoryPixel, BarWidth: Single; const StartValue, EndValue, RawValue: Double;
+                          const CategoryPixel, BarWidth: Single; const StartValue, EndValue, RawValue, Total: Double;
                           const Color: TAlphaColor);
   public
     procedure Draw; override;
@@ -1283,6 +1289,7 @@ class function TChartHitMap.BuildInfo(const SeriesIndex, PointIndex: Integer; co
                                       const Value: Double; const AnchorPoint: TPointF;
                                       const Color: TAlphaColor): TChartHitInfo;
 begin
+  Result := Default(TChartHitInfo);
   Result.HasHit := True;
   Result.SeriesIndex := SeriesIndex;
   Result.PointIndex := PointIndex;
@@ -1292,6 +1299,18 @@ begin
   Result.AnchorX := AnchorPoint.X;
   Result.AnchorY := AnchorPoint.Y;
   Result.Color := Color;
+end;
+
+class function TChartHitMap.WithPercentage(const Info: TChartHitInfo; const Value, Total: Double): TChartHitInfo;
+begin
+  Result := Info;
+
+  const HasTotal = (not SameValue(Total, 0));
+  if not HasTotal then
+    Exit;
+
+  Result.HasPercentage := True;
+  Result.Percentage := (Value / Total) * 100;
 end;
 
 procedure TChartHitMap.AddCircle(const Center: TPointF; const Info: TChartHitInfo);
@@ -2902,13 +2921,13 @@ begin
     end;
 
     DrawSegment(SeriesIndex, CategoryIndex, StackedSeries.Name, CategoryPixel, BarWidth,
-                StartValue, StartValue + Segment, RawValue, FPlot.SeriesColor(SeriesIndex));
+                StartValue, StartValue + Segment, RawValue, Total, FPlot.SeriesColor(SeriesIndex));
   end;
 end;
 
 procedure TStackedBarSeriesRenderer.DrawSegment(const SeriesIndex, CategoryIndex: Integer; const SeriesName: string;
                                                 const CategoryPixel, BarWidth: Single;
-                                                const StartValue, EndValue, RawValue: Double;
+                                                const StartValue, EndValue, RawValue, Total: Double;
                                                 const Color: TAlphaColor);
 begin
   const Bounds = FGeometry.BarBounds(CategoryPixel, BarWidth,
@@ -2918,7 +2937,8 @@ begin
   const AnchorPoint = FGeometry.CategoryValuePoint(CategoryPixel, (StartValue + EndValue) / 2);
   const Info = TChartHitMap.BuildInfo(SeriesIndex, CategoryIndex, SeriesName, CategoryLabel(CategoryIndex),
                                       RawValue, AnchorPoint, Color);
-  FHitMap.AddRect(Bounds, Info);
+  const SegmentInfo = TChartHitMap.WithPercentage(Info, RawValue, Total);
+  FHitMap.AddRect(Bounds, SegmentInfo);
 end;
 
 function TStackedBarSeriesRenderer.BuildValueLabelGroups: TArray<TArray<TValueLabelCandidate>>;
@@ -3244,7 +3264,8 @@ begin
 
   const Info = TChartHitMap.BuildInfo(0, Wedge.CategoryIndex, '', CategoryLabel(Wedge.CategoryIndex),
                                       Wedge.Value, SegmentLabelPoint(Wedge, Frame), Color);
-  FHitMap.AddSector(Frame.Center, Frame.InnerRadius, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, Info);
+  const WedgeInfo = TChartHitMap.WithPercentage(Info, Wedge.Value, Frame.Total);
+  FHitMap.AddSector(Frame.Center, Frame.InnerRadius, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, WedgeInfo);
 end;
 
 procedure TCircularSeriesRenderer.DrawLabels(const Wedges: TArray<TPieWedge>; const Frame: TPieFrame);
