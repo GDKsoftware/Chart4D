@@ -190,6 +190,8 @@ The legend, the hover highlight and the segment label contrast all follow it.
 ```pascal
 var YAxis := Plot.YAxis;
 YAxis.MinValue := 0;                             // NaN for automatic
+YAxis.MaxOffset := 10;                           // 10 above the automatic maximum
+YAxis.EndOnTick := True;                         // end on a break, past the last value
 YAxis.Breaks := [0, 50, 100];                    // empty for automatic
 YAxis.BreakLabels := ['none', 'half', 'all'];    // one label per break; empty to format the breaks
 YAxis.UseThousandSeparator := True;              // 40,000 instead of 40000
@@ -208,6 +210,13 @@ Plot.XAxis := XAxis;
 
 Numbers use the invariant convention unless you set `LocaleName`, so test output is
 reproducible.
+
+The automatic range ends where the data ends, plus 4% headroom, and bars always start at
+zero. `MinOffset` and `MaxOffset` move those ends by a fixed amount in data units: on a
+range of 0 to 100, offsets of -10 and 10 give -10 to 110. `StartOnTick` and `EndOnTick`
+move an automatic end out to the next break, so the axis starts and ends on a labelled
+gridline instead of just past or before the data. They apply to the value axis and to a
+continuous X axis, and an end you set with `MinValue` or `MaxValue` ignores them.
 
 `Decimals` is `AutomaticDecimals` by default, which keeps up to ten decimals and drops the
 trailing zeros, so `5.0` reads as `5`. Set it to a count and every number that axis

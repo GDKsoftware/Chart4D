@@ -33,6 +33,28 @@ type
     MinValue: Double;
     /// <summary>The manual maximum of the axis range, or <c>NaN</c> for automatic.</summary>
     MaxValue: Double;
+    /// <summary>
+    /// The amount, in data units, added to the automatic minimum. Default 0; a negative
+    /// offset lowers the minimum. Ignored when <c>MinValue</c> is set.
+    /// </summary>
+    MinOffset: Double;
+    /// <summary>
+    /// The amount, in data units, added to the automatic maximum. Default 0; a negative
+    /// offset lowers the maximum. Ignored when <c>MaxValue</c> is set.
+    /// </summary>
+    MaxOffset: Double;
+    /// <summary>
+    /// Whether an automatic minimum is moved down to the nearest automatic break, so the
+    /// first break lies at or below the first data point. Default <c>False</c>. Ignored
+    /// when <c>MinValue</c> or <c>Breaks</c> is set, and on a date or logarithmic axis.
+    /// </summary>
+    StartOnTick: Boolean;
+    /// <summary>
+    /// Whether an automatic maximum is moved up to the nearest automatic break, so the
+    /// last break lies at or beyond the last data point. Default <c>False</c>. Ignored
+    /// when <c>MaxValue</c> or <c>Breaks</c> is set, and on a date or logarithmic axis.
+    /// </summary>
+    EndOnTick: Boolean;
     /// <summary>The manual break values, or empty for automatic (<c>TAxisScale.NiceBreaks</c>).</summary>
     Breaks: TArray<Double>;
     /// <summary>The manual break labels, or empty for automatic (<c>TAxisScale.BuildLabels</c>).</summary>
@@ -69,9 +91,9 @@ type
     LocaleName: string;
 
     /// <summary>
-    /// Returns the default axis options: automatic range and breaks, no thousand
-    /// separator, no suffix, visible text, linear scale, no date mode, invariant
-    /// formatting.
+    /// Returns the default axis options: automatic range and breaks, no offsets, ends
+    /// not moved to a break, no thousand separator, no suffix, visible text, linear scale,
+    /// no date mode, invariant formatting.
     /// </summary>
     class function Default: TAxisOptions; static;
 
@@ -79,6 +101,10 @@ type
     function IsLogarithmic: Boolean;
     /// <summary>Whether <c>DateMode</c> is anything other than <c>None</c>.</summary>
     function IsDateAxis: Boolean;
+    /// <summary>Whether <c>MinValue</c> holds a manual minimum.</summary>
+    function HasManualMin: Boolean;
+    /// <summary>Whether <c>MaxValue</c> holds a manual maximum.</summary>
+    function HasManualMax: Boolean;
     /// <summary>Whether <c>Breaks</c> holds manually supplied break values.</summary>
     function HasManualBreaks: Boolean;
     /// <summary>Whether <c>BreakLabels</c> holds manually supplied labels.</summary>
@@ -87,8 +113,9 @@ type
 
   /// <summary>
   /// A closed interval of data values, and the rules every axis applies to one: growing
-  /// it to cover a set of values, replacing its ends with the axis' manual overrides, and
-  /// opening it up when it collapsed to a single value.
+  /// it to cover a set of values, shifting its automatic ends by the axis' offsets,
+  /// replacing its ends with the axis' manual overrides, opening it up when it collapsed
+  /// to a single value, and moving its ends out to a break.
   /// </summary>
   TValueRange = record
     /// <summary>The lower bound of the interval.</summary>
@@ -121,11 +148,37 @@ type
     function WithOverrides(const Options: TAxisOptions): TValueRange;
 
     /// <summary>
+    /// Returns the interval with <c>Options.MinOffset</c> added to <c>Min</c> and
+    /// <c>Options.MaxOffset</c> to <c>Max</c>, skipping each end the options set
+    /// manually, which keeps its value until <c>WithOverrides</c> replaces it.
+    /// </summary>
+    function WithOffsets(const Options: TAxisOptions): TValueRange;
+
+    /// <summary>
+    /// Returns the interval with <c>Min</c> moved down to the nearest multiple of
+    /// <c>Step</c> when <c>Options.StartOnTick</c> is set, and <c>Max</c> moved up to the
+    /// nearest multiple when <c>Options.EndOnTick</c> is set. An end that already lies on
+    /// a multiple, or that the options set manually, stays where it is.
+    /// </summary>
+    function ExtendedToTicks(const Step: Double; const Options: TAxisOptions): TValueRange;
+
+    /// <summary>
     /// Returns the interval widened by one unit on each side when both ends are the same
     /// value, and unchanged otherwise. A collapsed interval has no scale to map through,
     /// so every axis opens it up the same way before mapping or picking breaks.
     /// </summary>
     function ExpandedIfDegenerate: TValueRange;
+  end;
+
+  /// <summary>
+  /// The range an axis plots together with the automatic breaks drawn across it, as
+  /// computed by <c>TAxisScale.NiceAxisRange</c>.
+  /// </summary>
+  TNiceAxisRange = record
+    /// <summary>The plotted interval, widened to a break where the options ask for it.</summary>
+    Range: TValueRange;
+    /// <summary>The break values inside <c>Range</c>.</summary>
+    Breaks: TArray<Double>;
   end;
 
   /// <summary>
@@ -160,6 +213,17 @@ type
     /// </summary>
     class function NiceBreaks(const MinValue, MaxValue: Double;
                               const TargetCount: Integer = 5): TArray<Double>; static;
+
+    /// <summary>
+    /// Returns <c>Range</c>, opened up when degenerate, with the nice breaks
+    /// <c>NiceBreaks</c> places inside it. When <c>Options.StartOnTick</c> or
+    /// <c>Options.EndOnTick</c> is set, the matching automatic end first moves outward to
+    /// the next multiple of the step chosen for the unwidened range, and the breaks keep
+    /// that step, so the widening never changes the step and the outer break lands
+    /// exactly on the moved end.
+    /// </summary>
+    class function NiceAxisRange(const Range: TValueRange; const Options: TAxisOptions;
+                                 const TargetCount: Integer = 5): TNiceAxisRange; static;
 
     /// <summary>
     /// Formats a value using an invariant decimal point, an optional thousand
@@ -295,6 +359,10 @@ class function TAxisOptions.Default: TAxisOptions;
 begin
   Result.MinValue := NaN;
   Result.MaxValue := NaN;
+  Result.MinOffset := 0;
+  Result.MaxOffset := 0;
+  Result.StartOnTick := False;
+  Result.EndOnTick := False;
   Result.Breaks := [];
   Result.BreakLabels := [];
   Result.UseThousandSeparator := False;
@@ -317,6 +385,16 @@ end;
 function TAxisOptions.IsDateAxis: Boolean;
 begin
   Result := (DateMode <> TAxisDateMode.None);
+end;
+
+function TAxisOptions.HasManualMin: Boolean;
+begin
+  Result := not IsNaN(MinValue);
+end;
+
+function TAxisOptions.HasManualMax: Boolean;
+begin
+  Result := not IsNaN(MaxValue);
 end;
 
 function TAxisOptions.HasManualBreaks: Boolean;
@@ -362,14 +440,37 @@ end;
 function TValueRange.WithOverrides(const Options: TAxisOptions): TValueRange;
 begin
   Result := Self;
-  if not IsNaN(Options.MinValue) then
+  if Options.HasManualMin then
     Result.Min := Options.MinValue;
-  if not IsNaN(Options.MaxValue) then
+  if Options.HasManualMax then
     Result.Max := Options.MaxValue;
 
   const IsReversed = (Result.Min > Result.Max);
   if IsReversed then
     raise EChart4DException.CreateFmt(SReversedAxisRange, [Result.Min, Result.Max]);
+end;
+
+function TValueRange.WithOffsets(const Options: TAxisOptions): TValueRange;
+begin
+  Result := Self;
+  if not Options.HasManualMin then
+    Result.Min := Min + Options.MinOffset;
+  if not Options.HasManualMax then
+    Result.Max := Max + Options.MaxOffset;
+end;
+
+function TValueRange.ExtendedToTicks(const Step: Double; const Options: TAxisOptions): TValueRange;
+begin
+  Result := Self;
+
+  const Epsilon = 1E-9;
+  const ShouldExtendMin = (Options.StartOnTick and not Options.HasManualMin);
+  if ShouldExtendMin then
+    Result.Min := Floor(Min / Step + Epsilon) * Step;
+
+  const ShouldExtendMax = (Options.EndOnTick and not Options.HasManualMax);
+  if ShouldExtendMax then
+    Result.Max := Ceil(Max / Step - Epsilon) * Step;
 end;
 
 function TValueRange.ExpandedIfDegenerate: TValueRange;
@@ -434,6 +535,16 @@ begin
 
   const Step = NiceStep(Range.Min, Range.Max, TargetCount);
   Result := CollectBreaks(Range.Min, Range.Max, Step);
+end;
+
+class function TAxisScale.NiceAxisRange(const Range: TValueRange; const Options: TAxisOptions;
+                                        const TargetCount: Integer = 5): TNiceAxisRange;
+begin
+  const OpenRange = Range.ExpandedIfDegenerate;
+  const Step = NiceStep(OpenRange.Min, OpenRange.Max, TargetCount);
+
+  Result.Range := OpenRange.ExtendedToTicks(Step, Options);
+  Result.Breaks := CollectBreaks(Result.Range.Min, Result.Range.Max, Step);
 end;
 
 class function TAxisScale.DecimalPattern(const UseThousandSeparator: Boolean; const Decimals: Integer): string;
