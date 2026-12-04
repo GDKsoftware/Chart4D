@@ -1143,8 +1143,10 @@ allowed. When every direction would move back, the one that moves back least is 
   - `Auto`: past that edge; just inside it when there is no room past it.
   - `Inside`: just inside that edge, `ValueLabelDistance` px from it; past it when the box
     plus that distance is longer, along the value axis, than the bar or, for `StackedBar`,
-    than the segment itself. Only the length along the value axis counts: a label wider
-    than a thin bar still sits inside its end.
+    than the segment itself, and also when the box, padding included, is wider across the
+    bar than the bar is thick (its height on a `Horizontal` chart, its width on a
+    `Vertical` one). A label that sticks out of the sides of a thin bar would cover the
+    bars next to it.
   - `Outside`: past that edge only. Without room past it the box is clamped into the value
     label bounds like any other, which can push it back over the end of the bar.
 
@@ -2592,7 +2594,8 @@ read from the `BDS` environment variable, defaulting to
   (4.12). The default distance keeps a label 4 px past a bar end in both orientations, and
   a set distance is scaled and moves line labels as well; `Inside` and `Outside` put a bar
   label inside or past the end of a bar, grouped bar, stacked segment and histogram bin in
-  both orientations, `Inside` falls back past the end of a bar too short to hold it, `Auto`
+  both orientations, `Inside` falls back past the end of a bar too short to hold it and of
+  a bar, grouped bar, stacked segment or histogram bin thinner than its label, `Auto`
   puts it past the end or inside without room there, and every stacked segment keeps its
   `Inside` label.
 
