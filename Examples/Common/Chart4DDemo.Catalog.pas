@@ -72,6 +72,11 @@ type
     /// draws nothing of its own.
     /// </summary>
     Decorate: TDemoDecorateProc;
+    /// <summary>
+    /// The control's <c>TooltipFormat</c> for this example, or empty for the default
+    /// tooltip text.
+    /// </summary>
+    TooltipFormat: string;
   end;
 
   /// <summary>Static provider of every demo example.</summary>
@@ -94,6 +99,7 @@ type
                           const Build: TDemoBuildProc): TDemoSample; overload; static;
     class function Decorated(const BaseSample: TDemoSample; const HandlerCode: array of string;
                              const Decorate: TDemoDecorateProc): TDemoSample; static;
+    class function WithTooltipFormat(const BaseSample: TDemoSample; const TooltipFormat: string): TDemoSample; static;
     class procedure EmphasiseLargestSegment(const Canvas: IChartCanvas; const Layout: TChartRenderLayout); static;
   public
     /// <summary>Every example, in the order the demos present them.</summary>
@@ -371,6 +377,7 @@ begin
       Build(Plot);
     end;
   Result.Decorate := nil;
+  Result.TooltipFormat := '';
 end;
 
 /// <summary>
@@ -385,6 +392,19 @@ begin
   Result := BaseSample;
   Result.Code := Format('%s%s%s%s', [BaseSample.Code, sLineBreak, sLineBreak, Handler]);
   Result.Decorate := Decorate;
+end;
+
+/// <summary>
+/// <c>BaseSample</c> with its own tooltip text. The format is a property of the control
+/// rather than of the plot, so its assignment is shown after the code that builds the chart,
+/// on the control the demos call <c>Chart</c>.
+/// </summary>
+class function TDemoCatalog.WithTooltipFormat(const BaseSample: TDemoSample; const TooltipFormat: string): TDemoSample;
+begin
+  const Assignment = Format('Chart.TooltipFormat := %s;', [QuotedStr(TooltipFormat)]);
+  Result := BaseSample;
+  Result.Code := Format('%s%s%s%s', [BaseSample.Code, sLineBreak, sLineBreak, Assignment]);
+  Result.TooltipFormat := TooltipFormat;
 end;
 
 /// <summary>
@@ -631,6 +651,76 @@ begin
         Plot.ValueLabels := TValueLabelMode.Extremes;
       end),
 
+    Sample('Labels at the line ends',
+      'Labels on the first and last point of several lines that start and end close ' +
+      'together. By default a label that would overlap one already drawn is left out, so ' +
+      'some lines would end without a number. Move pushes colliding labels apart along the ' +
+      'value axis instead, and drawing each label in its series colour keeps it tied to its ' +
+      'line once it has moved. A colour too light to read on the label box is darkened in ' +
+      'the same hue.',
+      'Three countries, one finish line', 'Share of the population online, 1990-2020',
+      DeclareDoubleArray('Years', InternetYears, 0) +
+      DeclareDoubleArray('Dutch', InternetDutch, 1) +
+      DeclareDoubleArray('Belgian', InternetBelgian, 1) +
+      DeclareDoubleArray('German', InternetGerman, 1),
+      ['  Plot.Kind := TChartKind.Line;',
+       '  Plot.AddLineSeries(''Netherlands'', Years, Dutch);',
+       '  Plot.AddLineSeries(''Belgium'', Years, Belgian);',
+       '  Plot.AddLineSeries(''Germany'', Years, German);',
+       '',
+       '  Plot.ValueLabels := TValueLabelMode.FirstAndLast;',
+       '  Plot.ValueLabelOverlap := TValueLabelOverlap.Move;',
+       '  Plot.ValueLabelSpacing := 2;',
+       '  Plot.ValueLabelColor := TValueLabelColor.Series;'],
+      procedure(const Plot: TChartPlot)
+      begin
+        Plot.Kind := TChartKind.Line;
+        Plot.AddLineSeries('Netherlands', InternetYears, InternetDutch);
+        Plot.AddLineSeries('Belgium', InternetYears, InternetBelgian);
+        Plot.AddLineSeries('Germany', InternetYears, InternetGerman);
+
+        Plot.ValueLabels := TValueLabelMode.FirstAndLast;
+        Plot.ValueLabelOverlap := TValueLabelOverlap.Move;
+        Plot.ValueLabelSpacing := 2;
+        Plot.ValueLabelColor := TValueLabelColor.Series;
+      end),
+
+    Sample('Labels inside bars',
+      'Every bar labelled with its value, inside the end of the bar rather than past it. ' +
+      'The labels then take no room beyond the longest bar, so the bars keep the full ' +
+      'width of the plot. The distance sets the clear space between a label and the end ' +
+      'of its bar.',
+      'Almost everyone is online', 'Share of the population using the internet, 2020',
+      DeclareStringArray('Countries', OnlineCountries) +
+      DeclareDoubleArray('Online', OnlineShare2020, 1),
+      ['  Plot.Kind := TChartKind.Bar;',
+       '  Plot.Orientation := TChartOrientation.Horizontal;',
+       '  Plot.Categories := Countries;',
+       '  Plot.AddSeries(''2020'', Online);',
+       '',
+       '  Plot.ValueLabels := TValueLabelMode.All;',
+       '  Plot.BarValueLabelPosition := TBarValueLabelPosition.Inside;',
+       '  Plot.ValueLabelDistance := 6;',
+       '',
+       '  var YAxis := Plot.YAxis;',
+       '  YAxis.LabelSuffix := ''%'';',
+       '  Plot.YAxis := YAxis;'],
+      procedure(const Plot: TChartPlot)
+      begin
+        Plot.Kind := TChartKind.Bar;
+        Plot.Orientation := TChartOrientation.Horizontal;
+        Plot.Categories := OnlineCountries;
+        Plot.AddSeries('2020', OnlineShare2020);
+
+        Plot.ValueLabels := TValueLabelMode.All;
+        Plot.BarValueLabelPosition := TBarValueLabelPosition.Inside;
+        Plot.ValueLabelDistance := 6;
+
+        var YAxis := Plot.YAxis;
+        YAxis.LabelSuffix := '%';
+        Plot.YAxis := YAxis;
+      end),
+
     Sample('Series highlighting',
       'One series in colour, the rest in grey. This is the most common editorial ' +
       'move there is: the chart shows the context but argues a single point. Only ' +
@@ -817,6 +907,33 @@ begin
         end;
 
         Plot.AddLineSeries('Netherlands', Dates, DenseDutch);
+      end),
+
+    Sample('Axis ending on a tick',
+      'An automatic axis ends at the highest value, so the last labelled break can fall ' +
+      'short of the data and the top of the line runs past the last number. EndOnTick moves ' +
+      'the end of the axis up to the next break, so every point lies within a labelled ' +
+      'range. StartOnTick does the same at the bottom, and MinOffset and MaxOffset add a ' +
+      'fixed margin in data units instead.',
+      'Nine in ten Dutch people online', 'Share of the population online, 1990-2020',
+      DeclareDoubleArray('Years', InternetYears, 0) +
+      DeclareDoubleArray('Online', InternetDutch, 1),
+      ['  Plot.Kind := TChartKind.Line;',
+       '  Plot.AddLineSeries(''Netherlands'', Years, Online);',
+       '',
+       '  var YAxis := Plot.YAxis;',
+       '  YAxis.EndOnTick := True;',
+       '  YAxis.LabelSuffix := ''%'';',
+       '  Plot.YAxis := YAxis;'],
+      procedure(const Plot: TChartPlot)
+      begin
+        Plot.Kind := TChartKind.Line;
+        Plot.AddLineSeries('Netherlands', InternetYears, InternetDutch);
+
+        var YAxis := Plot.YAxis;
+        YAxis.EndOnTick := True;
+        YAxis.LabelSuffix := '%';
+        Plot.YAxis := YAxis;
       end),
 
     Sample('Scatter (bubble)',
@@ -1015,7 +1132,160 @@ begin
        '',
        '  Canvas.DrawPolyline(Band, Largest.Info.Color, 4);',
        'end;'],
-      EmphasiseLargestSegment)
+      EmphasiseLargestSegment),
+
+    WithTooltipFormat(
+      Sample('Tooltip format',
+        'The tooltip text is yours to word. TooltipFormat fills in {Series}, {Category}, ' +
+        '{Value} and {Percentage}, and \n starts a new line. The percentage is the share ' +
+        'of the whole, for a pie or donut segment and a stacked bar segment, and the value ' +
+        'is formatted like the value axis. Hover over a segment to see it. For text that ' +
+        'a format cannot express, OnTooltipText hands over the hovered point and the text ' +
+        'about to be shown.',
+        'Where Dutch electricity came from', 'Generation by source, 2020, TWh', EmberSource,
+        DeclareStringArray('Sources', ElectricitySources) +
+        DeclareDoubleArray('TWh', ElectricityValues, 1),
+        ['  Plot.Kind := TChartKind.Pie;',
+         '  Plot.Categories := Sources;',
+         '  Plot.AddSeries(''Generation'', TWh);'],
+        procedure(const Plot: TChartPlot)
+        begin
+          Plot.Kind := TChartKind.Pie;
+          Plot.Categories := ElectricitySources;
+          Plot.AddSeries('Generation', ElectricityValues);
+        end),
+      '{Category}\n{Value} TWh, {Percentage}% of the total'),
+
+    Sample('Hover border, grouped bar',
+      'A hovered bar gets an outline instead of the highlight dot, so the reader sees ' +
+      'exactly which bar the tooltip belongs to, even where two bars of a pair touch. The ' +
+      'fill keeps its colour. The outline follows the same edge as the mark border, which ' +
+      'here separates the bars of each pair.',
+      'Emissions per person, then and now', 'Tonnes of CO2 per capita, 1990 and 2020',
+      DeclareStringArray('Countries', TenCountries) +
+      DeclareDoubleArray('In1990', Emissions1990, 1) +
+      DeclareDoubleArray('In2020', Emissions2020, 1),
+      ['  Plot.Kind := TChartKind.GroupedBar;',
+       '  Plot.Orientation := TChartOrientation.Horizontal;',
+       '  Plot.Categories := Countries;',
+       '  Plot.AddSeries(''1990'', In1990);',
+       '  Plot.AddSeries(''2020'', In2020);',
+       '',
+       '  var Style := Plot.Style;',
+       '  Style.MarkBorderWidth := 1;',
+       '  Style.HoverBorderWidth := 2;',
+       '  Plot.Style := Style;'],
+      procedure(const Plot: TChartPlot)
+      begin
+        Plot.Kind := TChartKind.GroupedBar;
+        Plot.Orientation := TChartOrientation.Horizontal;
+        Plot.Categories := TenCountries;
+        Plot.AddSeries('1990', Emissions1990);
+        Plot.AddSeries('2020', Emissions2020);
+
+        var Style := Plot.Style;
+        Style.MarkBorderWidth := 1;
+        Style.HoverBorderWidth := 2;
+        Plot.Style := Style;
+      end),
+
+    Sample('Hover border, pie',
+      'The same outline on a pie: the hovered segment is traced along its whole edge, ' +
+      'arc and both radii, in the hover border colour. Every other kind of point, such as ' +
+      'a point on a line, keeps the highlight dot.',
+      'Where Dutch electricity came from', 'Generation by source, 2020, TWh', EmberSource,
+      DeclareStringArray('Sources', ElectricitySources) +
+      DeclareDoubleArray('TWh', ElectricityValues, 1),
+      ['  Plot.Kind := TChartKind.Pie;',
+       '  Plot.Categories := Sources;',
+       '  Plot.AddSeries(''Generation'', TWh);',
+       '',
+       '  var Style := Plot.Style;',
+       '  Style.HoverBorderWidth := 3;',
+       '  Plot.Style := Style;'],
+      procedure(const Plot: TChartPlot)
+      begin
+        Plot.Kind := TChartKind.Pie;
+        Plot.Categories := ElectricitySources;
+        Plot.AddSeries('Generation', ElectricityValues);
+
+        var Style := Plot.Style;
+        Style.HoverBorderWidth := 3;
+        Plot.Style := Style;
+      end),
+
+    Sample('Borders, stacked bar',
+      'One bar for one whole: the three sources of Dutch electricity as segments of a ' +
+      'single proportional bar. A white mark border separates the segments, with one ' +
+      'seam where two of them meet, and every value label, placed inside its segment, ' +
+      'gets a thin border of its own. ' +
+      'The bar has no category name, so its tooltip is a single line with the source ' +
+      'and the value.',
+      'Where Dutch electricity came from', 'Generation by source, 2020, TWh', EmberSource,
+      DeclareStringArray('Sources', ElectricitySources) +
+      DeclareDoubleArray('TWh', ElectricityValues, 1),
+      ['  Plot.Kind := TChartKind.StackedBar;',
+       '  Plot.StackMode := TStackMode.Proportions;',
+       '  Plot.Orientation := TChartOrientation.Horizontal;',
+       '  Plot.Categories := [''''];',
+       '  for var Index := 0 to High(Sources) do',
+       '  begin',
+       '    Plot.AddSeries(Sources[Index], [TWh[Index]]);',
+       '  end;',
+       '  Plot.ValueLabels := TValueLabelMode.All;',
+       '  Plot.BarValueLabelPosition := TBarValueLabelPosition.Inside;',
+       '',
+       '  var Style := Plot.Style;',
+       '  Style.MarkBorderWidth := 2;',
+       '  Style.ValueLabelBorderWidth := 1;',
+       '  Plot.Style := Style;'],
+      procedure(const Plot: TChartPlot)
+      begin
+        Plot.Kind := TChartKind.StackedBar;
+        Plot.StackMode := TStackMode.Proportions;
+        Plot.Orientation := TChartOrientation.Horizontal;
+        Plot.Categories := [''];
+        for var Index := 0 to High(ElectricitySources) do
+        begin
+          Plot.AddSeries(ElectricitySources[Index], [ElectricityValues[Index]]);
+        end;
+        Plot.ValueLabels := TValueLabelMode.All;
+        Plot.BarValueLabelPosition := TBarValueLabelPosition.Inside;
+
+        var Style := Plot.Style;
+        Style.MarkBorderWidth := 2;
+        Style.ValueLabelBorderWidth := 1;
+        Plot.Style := Style;
+      end),
+
+    Sample('Borders, donut',
+      'Borders on a donut. The mark border runs along the outline of every segment, so ' +
+      'the segments read as separate pieces even where two colours are close, and the ' +
+      'segment labels get the same thin border as value labels do.',
+      'Where Dutch electricity came from', 'Generation by source, 2020, TWh', EmberSource,
+      DeclareStringArray('Sources', ElectricitySources) +
+      DeclareDoubleArray('TWh', ElectricityValues, 1),
+      ['  Plot.Kind := TChartKind.Donut;',
+       '  Plot.Categories := Sources;',
+       '  Plot.AddSeries(''Generation'', TWh);',
+       '  Plot.DonutCenterText := ''121.9 TWh'';',
+       '',
+       '  var Style := Plot.Style;',
+       '  Style.MarkBorderWidth := 3;',
+       '  Style.ValueLabelBorderWidth := 1;',
+       '  Plot.Style := Style;'],
+      procedure(const Plot: TChartPlot)
+      begin
+        Plot.Kind := TChartKind.Donut;
+        Plot.Categories := ElectricitySources;
+        Plot.AddSeries('Generation', ElectricityValues);
+        Plot.DonutCenterText := '121.9 TWh';
+
+        var Style := Plot.Style;
+        Style.MarkBorderWidth := 3;
+        Style.ValueLabelBorderWidth := 1;
+        Plot.Style := Style;
+      end)
   ];
 end;
 
