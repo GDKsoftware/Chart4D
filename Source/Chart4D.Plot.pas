@@ -57,6 +57,7 @@ type
     FValueLabels: TValueLabelMode;
     FValueLabelOverlap: TValueLabelOverlap;
     FValueLabelSpacing: Integer;
+    FValueLabelColor: TValueLabelColor;
     FSegmentLabels: TSegmentLabelMode;
     FSegmentLabelDecimals: Integer;
     FSegmentLabelPosition: TSegmentLabelPosition;
@@ -87,6 +88,7 @@ type
     procedure SetValueLabels(const Value: TValueLabelMode);
     procedure SetValueLabelOverlap(const Value: TValueLabelOverlap);
     procedure SetValueLabelSpacing(const Value: Integer);
+    procedure SetValueLabelColor(const Value: TValueLabelColor);
     procedure SetSegmentLabels(const Value: TSegmentLabelMode);
     procedure SetSegmentLabelDecimals(const Value: Integer);
     procedure SetSegmentLabelPosition(const Value: TSegmentLabelPosition);
@@ -269,6 +271,15 @@ type
     /// </summary>
     property ValueLabelSpacing: Integer read FValueLabelSpacing write SetValueLabelSpacing;
     /// <summary>
+    /// The colour of the text of a value label. Default <c>Text</c>, the style's
+    /// <c>TextColor</c>. <c>Series</c> draws it in the colour of the mark it labels,
+    /// darkened in the same hue when that is too light to reach the style's
+    /// <c>ValueLabelMinimumContrast</c>; the label box keeps the style's
+    /// <c>LabelBackgroundColor</c>. Does not apply to the segment labels of a <c>Pie</c> or
+    /// <c>Donut</c>.
+    /// </summary>
+    property ValueLabelColor: TValueLabelColor read FValueLabelColor write SetValueLabelColor;
+    /// <summary>
     /// What each segment label of a <c>Pie</c> or <c>Donut</c> chart shows. Default
     /// <c>CategoryAndPercentage</c>. Meaningful only for those two kinds; a <c>None</c>
     /// chart draws no segment labels but keeps its hover tooltips.
@@ -384,6 +395,7 @@ begin
   FValueLabels := TValueLabelMode.None;
   FValueLabelOverlap := TValueLabelOverlap.Hide;
   FValueLabelSpacing := 0;
+  FValueLabelColor := TValueLabelColor.Text;
   FSegmentLabels := TSegmentLabelMode.CategoryAndPercentage;
   FSegmentLabelDecimals := AutomaticDecimals;
   FSegmentLabelPosition := TSegmentLabelPosition.Inside;
@@ -752,6 +764,12 @@ end;
 procedure TChartPlot.SetValueLabelSpacing(const Value: Integer);
 begin
   FValueLabelSpacing := Value;
+  NotifyChanged;
+end;
+
+procedure TChartPlot.SetValueLabelColor(const Value: TValueLabelColor);
+begin
+  FValueLabelColor := Value;
   NotifyChanged;
 end;
 

@@ -91,6 +91,15 @@ type
   TValueLabelOverlap = (None, Hide, Move);
 
   /// <summary>
+  /// The colour of the text of a value label. <c>Text</c> uses the style's
+  /// <c>TextColor</c>, like every other label; <c>Series</c> uses the colour of the mark the
+  /// label belongs to, so a label at the end of a line reads as part of that line, darkened
+  /// when it is too light to read as text. The label box stays in the style's
+  /// <c>LabelBackgroundColor</c> either way. Default <c>Text</c>.
+  /// </summary>
+  TValueLabelColor = (Text, Series);
+
+  /// <summary>
   /// The kind of scale a value axis maps data through. Default <c>Linear</c>.
   /// </summary>
   TAxisScaleKind = (Linear, Logarithmic);

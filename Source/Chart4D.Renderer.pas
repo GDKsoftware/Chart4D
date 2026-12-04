@@ -200,13 +200,15 @@ type
   /// <summary>
   /// A candidate value label: the pixel point on the mark it labels, the directions its
   /// box may sit in from that point, in order of preference, as unit vectors along the
-  /// axes, and the raw data value it labels, used both for its formatted text and for
-  /// <c>Extremes</c> selection.
+  /// axes, the raw data value it labels, used both for its formatted text and for
+  /// <c>Extremes</c> selection, and the colour of that mark, which its text takes when
+  /// <c>ValueLabelColor</c> is <c>Series</c>.
   /// </summary>
   TValueLabelCandidate = record
     MarkPoint: TPointF;
     Directions: TArray<TPointF>;
     Value: Double;
+    Color: TAlphaColor;
   end;
 
   /// <summary>
@@ -871,7 +873,7 @@ type
     /// when there is no room past it.
     /// </summary>
     function BarLabelCandidate(const CategoryPixel, ValuePixel, BaselinePixel: Single;
-                               const Value: Double): TValueLabelCandidate;
+                               const Value: Double; const Color: TAlphaColor): TValueLabelCandidate;
     /// <summary>Whether <c>Neighbour</c> lies on the across-the-series side of <c>Point</c>.</summary>
     function IsAcross(const Neighbour, Point: TPointF): Boolean;
     /// <summary>
@@ -882,13 +884,15 @@ type
     /// both lie across the series, prefers the other side, out of the dip.
     /// </summary>
     function PointLabelGroup(const Points: TArray<TPointF>; const Values: TArray<Double>;
-                             const IsConnected: Boolean): TArray<TValueLabelCandidate>;
+                             const IsConnected: Boolean; const Color: TAlphaColor): TArray<TValueLabelCandidate>;
     /// <summary>
     /// The label candidates of a kind whose every data point has two ends: one group for
     /// the start ends and one for the end ends, each offset away from the other end so a
-    /// label never lands on its own connector.
+    /// label never lands on its own connector. The start labels carry <c>StartColor</c> and
+    /// the end labels <c>EndColor</c>, the colours of the marks at either end.
     /// </summary>
-    function PairedEndGroups(const Series: TChartSeries): TArray<TArray<TValueLabelCandidate>>;
+    function PairedEndGroups(const Series: TChartSeries;
+                             const StartColor, EndColor: TAlphaColor): TArray<TArray<TValueLabelCandidate>>;
     /// <summary>Draws one bar-shaped mark and registers its rectangular hit target.</summary>
     procedure DrawBar(const SeriesIndex, CategoryIndex: Integer; const SeriesName: string;
                       const CategoryPixel: Single; const Value: Double; const Color: TAlphaColor;
@@ -1036,6 +1040,9 @@ type
 
   /// <summary>Draws a <c>Dumbbell</c> chart: a connector between two dots per category.</summary>
   TDumbbellSeriesRenderer = class(TChartSeriesRenderer)
+  private const
+    StartDotColor = ChartOrange;
+    EndDotColor = ChartBlue;
   private
     procedure DrawItem(const CategoryIndex: Integer; const StartValue, EndValue: Double;
                        const ConnectorWidth, CircleRadius: Single);
@@ -1259,6 +1266,8 @@ type
     function EffectiveValueLabelOverlap: TValueLabelOverlap;
     function ValueLabelSpacing: Single;
     function ValueLabelText(const Value: Double): string;
+    function ValueLabelTextStyle(const Candidate: TValueLabelCandidate): TChartTextStyle;
+    function ReadableMarkColor(const MarkColor: TAlphaColor): TAlphaColor;
 
     procedure DrawAnnotations;
     procedure DrawAnnotation(const Placer: TChartLabelPlacer; const Annotation: TChartAnnotation);
@@ -2870,7 +2879,7 @@ begin
 end;
 
 function TChartSeriesRenderer.BarLabelCandidate(const CategoryPixel, ValuePixel, BaselinePixel: Single;
-                                                const Value: Double): TValueLabelCandidate;
+                                                const Value: Double; const Color: TAlphaColor): TValueLabelCandidate;
 begin
   if FGeometry.IsHorizontal then
     Result.MarkPoint := TPointF.Create(ValuePixel, CategoryPixel)
@@ -2880,6 +2889,7 @@ begin
   const PastTheEnd = AwayAlongValueAxis(BaselinePixel, ValuePixel);
   Result.Directions := [PastTheEnd, -PastTheEnd];
   Result.Value := Value;
+  Result.Color := Color;
 end;
 
 function TChartSeriesRenderer.IsAcross(const Neighbour, Point: TPointF): Boolean;
@@ -2889,7 +2899,8 @@ begin
 end;
 
 function TChartSeriesRenderer.PointLabelGroup(const Points: TArray<TPointF>; const Values: TArray<Double>;
-                                              const IsConnected: Boolean): TArray<TValueLabelCandidate>;
+                                              const IsConnected: Boolean;
+                                              const Color: TAlphaColor): TArray<TValueLabelCandidate>;
 begin
   const Across = AcrossSeriesDirection;
   const Along = AlongCategoriesDirection;
@@ -2900,6 +2911,7 @@ begin
   begin
     Result[Index].MarkPoint := Points[Index];
     Result[Index].Value := Values[Index];
+    Result[Index].Color := Color;
 
     const IsFirstEnd = HasLineEnds and (Index = 0);
     const IsLastEnd = HasLineEnds and (Index = High(Points));
@@ -2916,7 +2928,8 @@ begin
   end;
 end;
 
-function TChartSeriesRenderer.PairedEndGroups(const Series: TChartSeries): TArray<TArray<TValueLabelCandidate>>;
+function TChartSeriesRenderer.PairedEndGroups(const Series: TChartSeries;
+                                              const StartColor, EndColor: TAlphaColor): TArray<TArray<TValueLabelCandidate>>;
 begin
   var StartGroup: TArray<TValueLabelCandidate>;
   var EndGroup: TArray<TValueLabelCandidate>;
@@ -2934,10 +2947,12 @@ begin
     StartGroup[Index].MarkPoint := FGeometry.CategoryValuePoint(CategoryPixel, StartValue);
     StartGroup[Index].Directions := [AwayAlongValueAxis(EndPixel, StartPixel)];
     StartGroup[Index].Value := StartValue;
+    StartGroup[Index].Color := StartColor;
 
     EndGroup[Index].MarkPoint := FGeometry.CategoryValuePoint(CategoryPixel, EndValue);
     EndGroup[Index].Directions := [AwayAlongValueAxis(StartPixel, EndPixel)];
     EndGroup[Index].Value := EndValue;
+    EndGroup[Index].Color := EndColor;
   end;
 
   Result := [StartGroup, EndGroup];
@@ -2972,6 +2987,7 @@ function TChartSeriesRenderer.SingleSeriesBarGroups: TArray<TArray<TValueLabelCa
 begin
   const BarSeries = FPlot.Series[0];
   const BaselinePixel = FGeometry.MapValue(0);
+  const Color = FPlot.SeriesColor(0);
 
   var Group: TArray<TValueLabelCandidate>;
   SetLength(Group, Length(BarSeries.Values));
@@ -2979,7 +2995,7 @@ begin
   begin
     const ValuePixel = FGeometry.MapValue(BarSeries.Values[Index]);
     Group[Index] := BarLabelCandidate(FGeometry.CategoryCenter(Index), ValuePixel, BaselinePixel,
-                                      BarSeries.Values[Index]);
+                                      BarSeries.Values[Index], Color);
   end;
 
   Result := [Group];
@@ -3016,7 +3032,8 @@ begin
       Continue;
 
     const Points = FGeometry.SeriesLinePoints(CurrentSeries);
-    Result := Result + [PointLabelGroup(Points, CurrentSeries.Values, ConnectsPoints)];
+    const Color = FPlot.SeriesColor(SeriesIndex);
+    Result := Result + [PointLabelGroup(Points, CurrentSeries.Values, ConnectsPoints, Color)];
   end;
 end;
 
@@ -3186,7 +3203,8 @@ begin
   for var SeriesIndex := 0 to FPlot.Series.Count - 1 do
   begin
     const CurrentSeries = FPlot.Series[SeriesIndex];
-    Result[SeriesIndex] := PointLabelGroup(SeriesPoints(CurrentSeries), CurrentSeries.Values, False);
+    const Color = FPlot.SeriesColor(SeriesIndex);
+    Result[SeriesIndex] := PointLabelGroup(SeriesPoints(CurrentSeries), CurrentSeries.Values, False, Color);
   end;
 end;
 
@@ -3262,6 +3280,7 @@ begin
   begin
     const GroupedSeries = FPlot.Series[SeriesIndex];
     const Offset = SeriesOffset(SeriesIndex);
+    const Color = FPlot.SeriesColor(SeriesIndex);
 
     var Group: TArray<TValueLabelCandidate>;
     SetLength(Group, Length(GroupedSeries.Values));
@@ -3270,7 +3289,7 @@ begin
       const CategoryPixel = FGeometry.CategoryCenter(CategoryIndex) + Offset;
       const ValuePixel = FGeometry.MapValue(GroupedSeries.Values[CategoryIndex]);
       Group[CategoryIndex] := BarLabelCandidate(CategoryPixel, ValuePixel, BaselinePixel,
-                                                GroupedSeries.Values[CategoryIndex]);
+                                                GroupedSeries.Values[CategoryIndex], Color);
     end;
     Result[SeriesIndex] := Group;
   end;
@@ -3388,8 +3407,9 @@ begin
         SegmentEnd := NegativeRunning;
       end;
 
+      const Color = FPlot.SeriesColor(SeriesIndex);
       Result[SeriesIndex][CategoryIndex] := BarLabelCandidate(CategoryPixel, FGeometry.MapValue(SegmentEnd),
-                                                              BaselinePixel, RawValue);
+                                                              BaselinePixel, RawValue, Color);
     end;
   end;
 end;
@@ -3414,21 +3434,21 @@ begin
   const EndPoint = FGeometry.CategoryValuePoint(CategoryPixel, EndValue);
 
   FCanvas.DrawLine(StartPoint.X, StartPoint.Y, EndPoint.X, EndPoint.Y, ChartLightGrey, ConnectorWidth, False);
-  FCanvas.FillCircle(StartPoint.X, StartPoint.Y, CircleRadius, ChartOrange);
-  FCanvas.FillCircle(EndPoint.X, EndPoint.Y, CircleRadius, ChartBlue);
+  FCanvas.FillCircle(StartPoint.X, StartPoint.Y, CircleRadius, StartDotColor);
+  FCanvas.FillCircle(EndPoint.X, EndPoint.Y, CircleRadius, EndDotColor);
 
   const StartInfo = TChartHitMap.BuildInfo(0, CategoryIndex, '', CategoryLabel(CategoryIndex),
-                                           StartValue, StartPoint, ChartOrange);
+                                           StartValue, StartPoint, StartDotColor);
   FHitMap.AddCircle(StartPoint, StartInfo);
 
   const EndInfo = TChartHitMap.BuildInfo(0, CategoryIndex, '', CategoryLabel(CategoryIndex),
-                                         EndValue, EndPoint, ChartBlue);
+                                         EndValue, EndPoint, EndDotColor);
   FHitMap.AddCircle(EndPoint, EndInfo);
 end;
 
 function TDumbbellSeriesRenderer.BuildValueLabelGroups: TArray<TArray<TValueLabelCandidate>>;
 begin
-  Result := PairedEndGroups(FPlot.Series[0]);
+  Result := PairedEndGroups(FPlot.Series[0], StartDotColor, EndDotColor);
 end;
 
 procedure TRangeSeriesRenderer.Draw;
@@ -3460,7 +3480,8 @@ end;
 
 function TRangeSeriesRenderer.BuildValueLabelGroups: TArray<TArray<TValueLabelCandidate>>;
 begin
-  Result := PairedEndGroups(FPlot.Series[0]);
+  const Color = FPlot.SeriesColor(0);
+  Result := PairedEndGroups(FPlot.Series[0], Color, Color);
 end;
 
 procedure TArrowSeriesRenderer.Draw;
@@ -3498,7 +3519,9 @@ end;
 /// </summary>
 function TArrowSeriesRenderer.BuildValueLabelGroups: TArray<TArray<TValueLabelCandidate>>;
 begin
-  Result := [PairedEndGroups(FPlot.Series[0])[1]];
+  const Color = FPlot.SeriesColor(0);
+  const PairedGroups = PairedEndGroups(FPlot.Series[0], Color, Color);
+  Result := [PairedGroups[1]];
 end;
 
 constructor TCircularSeriesRenderer.Create(const Context: TChartDrawContext);
@@ -5149,7 +5172,8 @@ procedure TChartRenderJob.DrawEveryValueLabel(const Placer: TChartLabelPlacer;
 begin
   for var Candidate in Candidates do
   begin
-    Placer.DrawBeside(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value), AxisTextStyle);
+    Placer.DrawBeside(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
+                      ValueLabelTextStyle(Candidate));
   end;
 end;
 
@@ -5159,7 +5183,7 @@ begin
   for var Candidate in Candidates do
   begin
     Placer.DrawBesideIfClear(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
-                             AxisTextStyle);
+                             ValueLabelTextStyle(Candidate));
   end;
 end;
 
@@ -5185,8 +5209,8 @@ begin
   try
     for var SpreadBox in Spreader.Spread(Labels) do
     begin
-      const LabelText = ValueLabelText(Candidates[SpreadBox.Index].Value);
-      Placer.DrawInBox(SpreadBox.Box, LabelText, AxisTextStyle);
+      const Candidate = Candidates[SpreadBox.Index];
+      Placer.DrawInBox(SpreadBox.Box, ValueLabelText(Candidate.Value), ValueLabelTextStyle(Candidate));
     end;
   finally
     Spreader.Free;
@@ -5202,6 +5226,33 @@ function TChartRenderJob.ValueLabelText(const Value: Double): string;
 begin
   Result := TAxisScale.FormatValue(Value, FPlot.YAxis.UseThousandSeparator, FPlot.YAxis.Decimals) +
             FPlot.YAxis.LabelSuffix;
+end;
+
+/// <summary>
+/// The text style of a value label: the axis text style, in the colour of the mark the
+/// label belongs to when <c>Plot.ValueLabelColor</c> is <c>Series</c>.
+/// </summary>
+function TChartRenderJob.ValueLabelTextStyle(const Candidate: TValueLabelCandidate): TChartTextStyle;
+begin
+  const ValueLabelColor = FPlot.ValueLabelColor;
+  case ValueLabelColor of
+    TValueLabelColor.Text   : Result := AxisTextStyle;
+    TValueLabelColor.Series : Result := TChartTextStyle.Create(FStyle.FontName, FStyle.AxisFontSize, False,
+                                                               ReadableMarkColor(Candidate.Color));
+  else
+    raise ENotSupportedException.CreateFmt('Unsupported value label color: %d', [Ord(ValueLabelColor)]);
+  end;
+end;
+
+/// <summary>
+/// The colour of a mark as label text: the mark's own colour while it reaches the style's
+/// <c>ValueLabelMinimumContrast</c> against the label box composited over the chart
+/// background, darkened in the same hue until it does otherwise.
+/// </summary>
+function TChartRenderJob.ReadableMarkColor(const MarkColor: TAlphaColor): TAlphaColor;
+begin
+  const Behind = TChartColors.Blend(FStyle.LabelBackgroundColor, FStyle.BackgroundColor);
+  Result := TChartColors.DarkenedForContrast(MarkColor, Behind, FStyle.ValueLabelMinimumContrast);
 end;
 
 procedure TChartRenderJob.DrawAnnotations;

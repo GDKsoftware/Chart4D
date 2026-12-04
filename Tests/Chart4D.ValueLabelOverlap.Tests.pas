@@ -12,14 +12,15 @@ unit Chart4D.ValueLabelOverlap.Tests;
 
 /// <summary>
 /// Tests for what happens to value labels that would overlap
-/// (<c>TChartPlot.ValueLabelOverlap</c> and <c>TChartPlot.ValueLabelSpacing</c>), against a
-/// <c>TRecordingCanvas</c>.
+/// (<c>TChartPlot.ValueLabelOverlap</c> and <c>TChartPlot.ValueLabelSpacing</c>) and for the
+/// colour of their text (<c>TChartPlot.ValueLabelColor</c>), against a <c>TRecordingCanvas</c>.
 /// </summary>
 
 interface
 
 uses
   System.Types,
+  System.UITypes,
   DUnitX.TestFramework,
   Chart4D.Canvas.Interfaces,
   Chart4D.Plot,
@@ -41,6 +42,8 @@ type
     function IsLabelDrawn(const Value: Double): Boolean;
     function CountOfLabel(const Value: Double): Integer;
     function LabelBox(const Value: Double): TRectF;
+    function LabelColor(const Value: Double): TAlphaColor;
+    function ReadableLabelColor(const Plot: TChartPlot; const SeriesColor: TAlphaColor): TAlphaColor;
     function ValueLabelBoxes: TArray<TRectF>;
     function HasOverlappingBoxes(const Boxes: TArray<TRectF>): Boolean;
 
@@ -80,6 +83,36 @@ type
 
     [Test]
     procedure ValueLabelSpacing_Hide_DropsALabelCloserThanTheSpacing;
+
+    [Test]
+    [TestCase('None', 'None')]
+    [TestCase('Hide', 'Hide')]
+    [TestCase('Move', 'Move')]
+    procedure ValueLabelColor_Default_DrawsTheLabelsInTheTextColor(const Overlap: TValueLabelOverlap);
+
+    [Test]
+    [TestCase('None', 'None')]
+    [TestCase('Hide', 'Hide')]
+    [TestCase('Move', 'Move')]
+    procedure ValueLabelColor_Series_DrawsEachLabelInTheColourOfItsSeries(const Overlap: TValueLabelOverlap);
+
+    [Test]
+    procedure ValueLabelColor_SeriesOnStackedBars_DrawsEachLabelInTheColourOfItsSegment;
+
+    [Test]
+    procedure ValueLabelColor_SeriesOnDumbbell_DrawsEachLabelInTheColourOfItsDot;
+
+    [Test]
+    procedure ValueLabelColor_Series_KeepsTheWhiteLabelBox;
+
+    [Test]
+    procedure ValueLabelColor_SeriesWithALightSeries_DarkensItsLabelToTheValueLabelMinimumContrast;
+
+    [Test]
+    procedure ValueLabelColor_SeriesWithValueLabelMinimumContrastOfNormalText_DarkensToThatContrast;
+
+    [Test]
+    procedure ValueLabelColor_SeriesWithValueLabelMinimumContrastZero_DrawsTheExactSeriesColor;
   end;
 
 implementation
@@ -87,9 +120,9 @@ implementation
 uses
   System.Math,
   System.SysUtils,
-  System.UITypes,
   Chart4D.Axis,
-  Chart4D.Renderer;
+  Chart4D.Renderer,
+  Chart4D.Style;
 
 const
   ChartWidth = 640;
@@ -203,6 +236,31 @@ begin
   end;
 
   Assert.Fail(Format('no value label box was drawn for %s', [LabelText]));
+end;
+
+/// <summary>The colour the text of the label of <c>Value</c> is drawn in.</summary>
+function TChartValueLabelOverlapTests.LabelColor(const Value: Double): TAlphaColor;
+begin
+  Result := 0;
+  const LabelText = TAxisScale.FormatValue(Value, False);
+
+  for var Call in ValueLabelCalls do
+  begin
+    if Call.Text = LabelText then
+      Exit(Call.Color);
+  end;
+
+  Assert.Fail(Format('no value label was drawn for %s', [LabelText]));
+end;
+
+/// <summary>
+/// The colour a <c>Series</c> label of <c>SeriesColor</c> takes on the white label box of
+/// <c>Plot</c>: the series colour itself when it reads well enough, darkened otherwise.
+/// </summary>
+function TChartValueLabelOverlapTests.ReadableLabelColor(const Plot: TChartPlot;
+                                                         const SeriesColor: TAlphaColor): TAlphaColor;
+begin
+  Result := TChartColors.DarkenedForContrast(SeriesColor, ChartLabelBackground, Plot.Style.ValueLabelMinimumContrast);
 end;
 
 function TChartValueLabelOverlapTests.ValueLabelBoxes: TArray<TRectF>;
@@ -432,6 +490,156 @@ begin
     RenderPlot(Plot);
     Assert.IsTrue(IsLabelDrawn(500));
     Assert.IsFalse(IsLabelDrawn(600), 'a gap narrower than the spacing leaves the later label out');
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_Default_DrawsTheLabelsInTheTextColor(
+  const Overlap: TValueLabelOverlap);
+begin
+  const Plot = CreateOnePointPerSeriesPlot([100, 900], Overlap);
+  try
+    RenderPlot(Plot);
+
+    Assert.AreEqual<TAlphaColor>(Plot.Style.TextColor, LabelColor(100));
+    Assert.AreEqual<TAlphaColor>(Plot.Style.TextColor, LabelColor(900));
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_Series_DrawsEachLabelInTheColourOfItsSeries(
+  const Overlap: TValueLabelOverlap);
+begin
+  const Plot = CreateOnePointPerSeriesPlot([100, 900], Overlap);
+  try
+    Plot.ValueLabelColor := TValueLabelColor.Series;
+
+    RenderPlot(Plot);
+
+    Assert.AreEqual<TAlphaColor>(ReadableLabelColor(Plot, Plot.SeriesColor(0)), LabelColor(100));
+    Assert.AreEqual<TAlphaColor>(ReadableLabelColor(Plot, Plot.SeriesColor(1)), LabelColor(900));
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_SeriesOnStackedBars_DrawsEachLabelInTheColourOfItsSegment;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.StackedBar;
+    Plot.Categories := ['Only'];
+    Plot.AddSeries('Lower', [100]);
+    Plot.AddSeries('Upper', [300]);
+    Plot.ValueLabels := TValueLabelMode.All;
+    Plot.ValueLabelColor := TValueLabelColor.Series;
+
+    RenderPlot(Plot);
+
+    Assert.AreEqual<TAlphaColor>(ReadableLabelColor(Plot, Plot.SeriesColor(0)), LabelColor(100));
+    Assert.AreEqual<TAlphaColor>(ReadableLabelColor(Plot, Plot.SeriesColor(1)), LabelColor(300));
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_SeriesOnDumbbell_DrawsEachLabelInTheColourOfItsDot;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Categories := ['Only'];
+    Plot.AddDumbbellSeries([100], [900]);
+    Plot.ValueLabels := TValueLabelMode.All;
+    Plot.ValueLabelColor := TValueLabelColor.Series;
+
+    RenderPlot(Plot);
+
+    Assert.AreEqual<TAlphaColor>(ReadableLabelColor(Plot, ChartOrange), LabelColor(100), 'the start dot is orange');
+    Assert.AreEqual<TAlphaColor>(ChartBlue, LabelColor(900), 'the end dot is blue');
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_Series_KeepsTheWhiteLabelBox;
+begin
+  const Plot = CreateOnePointPerSeriesPlot([100, 900], TValueLabelOverlap.Hide);
+  try
+    Plot.ValueLabelColor := TValueLabelColor.Series;
+
+    RenderPlot(Plot);
+
+    Assert.AreEqual<Integer>(2, Length(ValueLabelBoxes), 'each label keeps its white box behind the coloured text');
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_SeriesWithALightSeries_DarkensItsLabelToTheValueLabelMinimumContrast;
+begin
+  { The second series is orange, about 2 to 1 against the white label box. The first is
+    blue, which already reaches 3 to 1 and keeps its exact colour. Orange is darkened only
+    to 3 to 1, less than the 4.5 to 1 of MinimumTextContrast. }
+  const Plot = CreateOnePointPerSeriesPlot([100, 900], TValueLabelOverlap.Hide);
+  try
+    Plot.ValueLabelColor := TValueLabelColor.Series;
+
+    RenderPlot(Plot);
+
+    const OrangeLabelColor = LabelColor(900);
+    const OrangeLabelContrast = TChartColors.ContrastRatio(OrangeLabelColor, ChartLabelBackground);
+    const OrangeAtNormalTextContrast = TChartColors.DarkenedForContrast(ChartOrange, ChartLabelBackground,
+                                                                        Plot.Style.MinimumTextContrast);
+    const NormalTextContrast = TChartColors.ContrastRatio(OrangeAtNormalTextContrast, ChartLabelBackground);
+    const ExpectedOrange = TChartColors.DarkenedForContrast(ChartOrange, ChartLabelBackground, 3);
+    Assert.AreEqual<TAlphaColor>(ChartOrange, Plot.SeriesColor(1));
+    Assert.AreNotEqual<TAlphaColor>(ChartOrange, OrangeLabelColor, 'the orange label is darkened');
+    Assert.AreEqual<TAlphaColor>(ExpectedOrange, OrangeLabelColor);
+    Assert.IsTrue(OrangeLabelContrast >= 3,
+      'the darkened orange reaches the value label minimum contrast on the white box');
+    Assert.IsTrue(OrangeLabelContrast < NormalTextContrast,
+      'the orange label is darkened less than to the minimum text contrast');
+    Assert.AreEqual<TAlphaColor>(ChartBlue, LabelColor(100), 'the blue label keeps its exact colour');
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_SeriesWithValueLabelMinimumContrastOfNormalText_DarkensToThatContrast;
+begin
+  const NormalTextContrast = 4.5;
+  const Plot = CreateOnePointPerSeriesPlot([100, 900], TValueLabelOverlap.Hide);
+  try
+    var Style := Plot.Style;
+    Style.ValueLabelMinimumContrast := NormalTextContrast;
+    Style.MinimumTextContrast := 0;
+    Plot.Style := Style;
+    Plot.ValueLabelColor := TValueLabelColor.Series;
+
+    RenderPlot(Plot);
+
+    const ExpectedOrange = TChartColors.DarkenedForContrast(ChartOrange, ChartLabelBackground, NormalTextContrast);
+    Assert.AreEqual<TAlphaColor>(ExpectedOrange, LabelColor(900));
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelOverlapTests.ValueLabelColor_SeriesWithValueLabelMinimumContrastZero_DrawsTheExactSeriesColor;
+begin
+  { MinimumTextContrast stays at its default 4.5: only ValueLabelMinimumContrast counts. }
+  const Plot = CreateOnePointPerSeriesPlot([100, 900], TValueLabelOverlap.Hide);
+  try
+    var Style := Plot.Style;
+    Style.ValueLabelMinimumContrast := 0;
+    Plot.Style := Style;
+    Plot.ValueLabelColor := TValueLabelColor.Series;
+
+    RenderPlot(Plot);
+
+    Assert.AreEqual<TAlphaColor>(ChartOrange, LabelColor(900));
   finally
     Plot.Free;
   end;

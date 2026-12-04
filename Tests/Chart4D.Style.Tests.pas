@@ -87,6 +87,9 @@ type
     procedure Default_MinimumTextContrast_IsTheWcagMinimumForNormalText;
 
     [Test]
+    procedure Default_ValueLabelMinimumContrast_IsTheWcagMinimumForLargeText;
+
+    [Test]
     procedure Default_Palette_IsEmpty;
   end;
 
@@ -134,12 +137,31 @@ type
 
     [Test]
     procedure ReadableTextColor_DefaultMinimumWithLightText_KeepsItWhereWhiteReadsBetter;
+
+    [Test]
+    procedure DarkenedForContrast_ColorThatReachesTheMinimum_ReturnsItUnchanged;
+
+    [Test]
+    procedure DarkenedForContrast_OrangeOnWhite_ReachesTheMinimum;
+
+    [Test]
+    procedure DarkenedForContrast_OrangeOnWhite_KeepsItsHueAndAlpha;
+
+    [Test]
+    procedure DarkenedForContrast_MinimumZero_ReturnsTheColorUnchanged;
+
+    [Test]
+    procedure DarkenedForContrast_MinimumOnlyBlackOrNothingReaches_EndsAtBlack;
+
+    [Test]
+    procedure DarkenedForContrast_WhiteOnWhite_StopsAtTheFirstReadableGrey;
   end;
 
 implementation
 
 uses
   System.SysUtils,
+  System.UIConsts,
   System.UITypes;
 
 procedure TChartStyleDefaultTests.Setup;
@@ -249,6 +271,11 @@ end;
 procedure TChartStyleDefaultTests.Default_MinimumTextContrast_IsTheWcagMinimumForNormalText;
 begin
   Assert.AreEqual(4.5, FStyle.MinimumTextContrast, 0.0001);
+end;
+
+procedure TChartStyleDefaultTests.Default_ValueLabelMinimumContrast_IsTheWcagMinimumForLargeText;
+begin
+  Assert.AreEqual(3.0, FStyle.ValueLabelMinimumContrast, 0.0001);
 end;
 
 procedure TChartStyleDefaultTests.Default_Palette_IsEmpty;
@@ -381,6 +408,73 @@ begin
   Assert.AreEqual<TAlphaColor>(LightGrey, TChartColors.ReadableTextColor(LightGrey, TAlphaColors.Black, 4.5));
   Assert.AreEqual<TAlphaColor>(TAlphaColors.White,
     TChartColors.ReadableTextColor(LightGrey, TAlphaColors.Black, MaximumContrastRatio));
+end;
+
+procedure TChartColorsTests.DarkenedForContrast_ColorThatReachesTheMinimum_ReturnsItUnchanged;
+begin
+  { Blue, dark red and green all reach 4.5 to 1 on white already. }
+  for var Color in [ChartBlue, ChartDarkRed, ChartGreen, ChartTextDark] do
+  begin
+    Assert.AreEqual<TAlphaColor>(Color, TChartColors.DarkenedForContrast(Color, TAlphaColors.White, 4.5),
+      Format('%.8x reaches the minimum and must stay exactly as it is', [Color]));
+  end;
+end;
+
+procedure TChartColorsTests.DarkenedForContrast_OrangeOnWhite_ReachesTheMinimum;
+begin
+  { Orange contrasts only about 2 to 1 with white. }
+  const Darkened = TChartColors.DarkenedForContrast(ChartOrange, TAlphaColors.White, 4.5);
+
+  Assert.AreNotEqual<TAlphaColor>(ChartOrange, Darkened);
+  Assert.IsTrue(TChartColors.ContrastRatio(Darkened, TAlphaColors.White) >= 4.5,
+    Format('%.8x must reach 4.5 to 1 on white', [Darkened]));
+end;
+
+procedure TChartColorsTests.DarkenedForContrast_OrangeOnWhite_KeepsItsHueAndAlpha;
+begin
+  const HueTolerance = 0.01;
+
+  const Darkened = TChartColors.DarkenedForContrast(ChartOrange, TAlphaColors.White, 4.5);
+
+  var OriginalHue, OriginalSaturation, OriginalLightness: Single;
+  RGBtoHSL(ChartOrange, OriginalHue, OriginalSaturation, OriginalLightness);
+  var DarkenedHue, DarkenedSaturation, DarkenedLightness: Single;
+  RGBtoHSL(Darkened, DarkenedHue, DarkenedSaturation, DarkenedLightness);
+
+  Assert.AreEqual(OriginalHue, DarkenedHue, HueTolerance, 'Darkening must keep the hue of orange');
+  Assert.IsTrue(DarkenedLightness < OriginalLightness, 'The darkened orange must be darker');
+  Assert.AreEqual<Byte>($FF, TAlphaColorRec(Darkened).A,'Darkening must keep the opaque alpha of orange');
+end;
+
+procedure TChartColorsTests.DarkenedForContrast_MinimumZero_ReturnsTheColorUnchanged;
+begin
+  Assert.AreEqual<TAlphaColor>(ChartOrange, TChartColors.DarkenedForContrast(ChartOrange, TAlphaColors.White, 0));
+end;
+
+procedure TChartColorsTests.DarkenedForContrast_MinimumOnlyBlackOrNothingReaches_EndsAtBlack;
+begin
+  { White on white contrasts 1 to 1. Only black reaches the maximum ratio, so darkening has
+    to run all the way down; on a mid grey even black falls short, and the darkest step,
+    the one that contrasts most, is returned. }
+  const HalfWhite = TAlphaColor($80FFFFFF);
+  const MidGrey = TAlphaColor($FF808080);
+
+  Assert.AreEqual<TAlphaColor>(TAlphaColors.Black,
+    TChartColors.DarkenedForContrast(TAlphaColors.White, TAlphaColors.White, MaximumContrastRatio));
+  Assert.AreEqual<TAlphaColor>(TAlphaColor($80000000),
+    TChartColors.DarkenedForContrast(HalfWhite, TAlphaColors.White, MaximumContrastRatio),
+    'A minimum only black reaches ends at black, at the color''s own alpha');
+  Assert.AreEqual<TAlphaColor>(TAlphaColors.Black,
+    TChartColors.DarkenedForContrast(MidGrey, MidGrey, MaximumContrastRatio),
+    'A minimum nothing reaches ends at the step that contrasts most');
+end;
+
+procedure TChartColorsTests.DarkenedForContrast_WhiteOnWhite_StopsAtTheFirstReadableGrey;
+begin
+  const Darkened = TChartColors.DarkenedForContrast(TAlphaColors.White, TAlphaColors.White, 4.5);
+
+  Assert.AreEqual<TAlphaColor>(TAlphaColor($FF757575), Darkened,
+    'White scaled to 46 percent, the first step that reaches 4.5 to 1 on white');
 end;
 
 end.

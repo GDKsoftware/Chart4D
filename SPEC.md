@@ -97,7 +97,7 @@ multiplied by `TChartStyle.ScaleFactor` when rendering.
 | Tooltip | white box, border $FFCBCBCB width 1, text 16 $FF222222, 8 px padding; highlight circle radius 5 in the series color |
 | Series line width | 3 |
 | Font | 'Helvetica'; on Windows 'Arial' (`{$IFDEF MSWINDOWS}`) |
-| Value labels | text `AxisFontSize`/`TextColor`, background box in `LabelBackgroundColor`, white by default (3 px padding), same convention as `TextLabel` annotations and segment labels (see 4.12, 4.29) |
+| Value labels | text `AxisFontSize`/`TextColor` (or the series color, `ValueLabelColor`), background box in `LabelBackgroundColor`, white by default (3 px padding), same convention as `TextLabel` annotations and segment labels (see 4.12, 4.29) |
 | Series highlight (muted series) | drawn in `ChartLightGrey` (see 4.13) |
 | Scatter point radius | 4 (uniform, used when a series has no per-point `Sizes`; see 4.19) |
 | Bubble radius range | 4 to 24, area-proportional (`Sqrt` scaling), domain shared across the whole plot (see 4.19) |
@@ -276,6 +276,7 @@ type
     DonutInnerRadiusFactor: Single;  // 0.6, see 4.24
     LabelBackgroundColor: TAlphaColor; // ChartLabelBackground, see 4.29
     MinimumTextContrast: Double;       // 4.5, see 4.29
+    ValueLabelMinimumContrast: Double; // 3, see 4.12
     Palette: TArray<TAlphaColor>;      // [] = DefaultPalette, see 4.30
     class function Default: TChartStyle; static;
   end;
@@ -286,6 +287,8 @@ type
     class function ContrastRatio(const First, Second: TAlphaColor): Double; static;
     class function ReadableTextColor(const Preferred, Background: TAlphaColor;
                                      const MinimumContrast: Double = MaximumContrastRatio): TAlphaColor; static;
+    class function DarkenedForContrast(const Color, Background: TAlphaColor;
+                                       const MinimumContrast: Double): TAlphaColor; static;
   end;
 ```
 
@@ -300,6 +303,11 @@ least `MinimumContrast`, and otherwise whichever of `Preferred` and white has th
 ratio, `Preferred` on a tie. With the default `MaximumContrastRatio` only black on white
 reaches the minimum, and there `Preferred` is also the better of the two, so the default
 always returns the more legible color; a minimum of 1 or less always returns `Preferred`.
+`DarkenedForContrast` returns `Color` when its contrast ratio against `Background` is at
+least `MinimumContrast`; otherwise it multiplies red, green and blue alike by 0.99, 0.98 and
+so on down to 0 (black), keeping the hue and the alpha, and returns the first step that
+reaches the minimum, or, when none does, the step with the highest ratio. A minimum of 1 or
+less always returns `Color`.
 
 ### 4.4 Chart4D.Series.pas
 
@@ -548,6 +556,7 @@ type
     property ValueLabels: TValueLabelMode ...;         // default None; see 4.12
     property ValueLabelOverlap: TValueLabelOverlap ...; // default Hide; see 4.12
     property ValueLabelSpacing: Integer ...;           // default 0; see 4.12
+    property ValueLabelColor: TValueLabelColor ...;    // default Text; see 4.12
     property SegmentLabels: TSegmentLabelMode ...;     // default CategoryAndPercentage; see 4.29
     property SegmentLabelDecimals: Integer ...;        // default AutomaticDecimals; see 4.29
     property SegmentLabelPosition: TSegmentLabelPosition ...; // default Inside; see 4.29
@@ -804,6 +813,7 @@ type
     property ValueLabels: TValueLabelMode default TValueLabelMode.None;
     property ValueLabelOverlap: TValueLabelOverlap default TValueLabelOverlap.Hide;
     property ValueLabelSpacing: Integer default 0;
+    property ValueLabelColor: TValueLabelColor default TValueLabelColor.Text;
     property HighlightedSeriesIndex: Integer default NoHighlightedSeries;
     property DonutCenterText: string;
     property ShowTooltips: Boolean default True;
@@ -1029,6 +1039,7 @@ In `Chart4D.Types.pas`:
 type
   TValueLabelMode = (None, All, FirstAndLast, Extremes);
   TValueLabelOverlap = (None, Hide, Move);
+  TValueLabelColor = (Text, Series);
 {$SCOPEDENUMS OFF}
 ```
 
@@ -1100,6 +1111,25 @@ Every label is drawn with the same background rectangle and 3 px padding as a
 default, 4.29), text in `AxisFontSize`/`TextColor`. A fully transparent
 `LabelBackgroundColor` draws no rectangle, but the rectangle still counts for the overlap
 rule below.
+
+**Label color.** `TChartPlot` carries `property ValueLabelColor: TValueLabelColor`, default
+`Text`, which draws the text in the style's `TextColor` as above. `Series` draws it in the
+color of the mark the label belongs to, so a label at the end of a line reads as part of
+that line: `SeriesColor(i)` of its series (muted grey for a series that
+`HighlightedSeriesIndex` mutes, as its mark is), the segment's series color on `StackedBar`,
+and on `Dumbbell` the color of its own dot, orange for the start and blue for the end. The
+box keeps `LabelBackgroundColor` either way, and the color changes neither the size nor the
+place of a label. Datawrapper colors line labels the same way. A series color too light to
+read as text is darkened in the same hue until it reaches the style's
+`ValueLabelMinimumContrast` against the box composited over the chart background,
+`TChartColors.DarkenedForContrast(Color, Blend(LabelBackgroundColor, BackgroundColor),
+ValueLabelMinimumContrast)` (4.3); a color that already reaches it is drawn exactly.
+`ValueLabelMinimumContrast` defaults to 3, the WCAG minimum for large text and graphical
+objects, rather than the 4.5 of `MinimumTextContrast` (4.29), so a label stays close to the
+color of its line; 1 or less, including the 0 of a zeroed record, never darkens. On the
+default white box at 3 that darkens the palette orange, `#FAAB18`, to `#C68713` (about 3.05
+to 1), and leaves blue, dark red and green as they are. Like `ValueLabelOverlap`,
+`ValueLabelColor` does not apply to the segment labels of `Pie` and `Donut`.
 
 **Deterministic overlap avoidance.** `TChartPlot` carries `property ValueLabelOverlap:
 TValueLabelOverlap`, default `Hide`, and `property ValueLabelSpacing: Integer`, default 0:
@@ -1979,8 +2009,9 @@ to contrast with, and a transparent tooltip would be unreadable. It keeps
 the default opaque white box, `Behind` is white, so every label keeps `TextColor` exactly
 as before; with no box, the text contrasts with the wedge itself. A label clamped partly off
 its wedge is still judged against its own wedge. Value labels and annotations keep
-`TextColor` whatever the background, since 4.12 already places value labels off the ink
-and an annotation has its own color.
+`TextColor` (or, for value labels, the series color that `ValueLabelColor = Series` asks
+for, darkened to `ValueLabelMinimumContrast` against the label box as 4.12 describes) whatever the background, since 4.12 already places value labels off the ink and an
+annotation has its own color.
 
 **Minimum text contrast.** `TChartStyle` carries `MinimumTextContrast: Double`, default
 4.5, the WCAG AA minimum for normal text. It lets a chart keep one text color, or switch
@@ -2295,10 +2326,15 @@ read from the `BDS` environment variable, defaulting to
   white contrasts 21 to 1 either way round, and `ReadableTextColor` gives white on dark red
   and keeps the dark text on orange; with a minimum text contrast, 1 never switches on any
   palette color or black, 3 keeps the dark text on blue and green but not on dark red, and
-  4.5 turns blue and green white; the default minimum `MinimumTextContrast` is 4.5, and for
+  4.5 turns blue and green white; the default minimum `MinimumTextContrast` is 4.5 and the
+  default `ValueLabelMinimumContrast` is 3, and for
   the default dark text it matches the plain "more legible" rule on every grey and on an
   RGB grid in steps of 15; and the two limits of that band are pinned, black text keeping
-  black on `#757575` and `#767676` text keeping itself on black, where white reads better.
+  black on `#757575` and `#767676` text keeping itself on black, where white reads better;
+  `DarkenedForContrast` leaves blue, dark red, green and the dark text exactly as they are on
+  white, darkens orange on white to at least 4.5 to 1 within 0.01 of its hue and at its own
+  alpha, leaves orange alone at a minimum of 0, stops white on white at the first readable grey,
+  `#757575`, and ends at black when only black, or nothing, reaches the minimum.
 - `Chart4D.Invariants.Tests.pas`: boundary and ink invariants for `TChartRenderer`,
   reasoning geometrically over a `TRecordingCanvas` for every chart kind: no recorded
   call may draw outside the bitmap, none may land inside the outer margin (other than
@@ -2414,13 +2450,20 @@ read from the `BDS` environment variable, defaulting to
   end when there is no room past it; and
   `YAxis.Decimals` reaches the label text (4.27); and the style's `LabelBackgroundColor`
   fills every value label box in place of the white one (4.29).
-- `Chart4D.ValueLabelOverlap.Tests.pas`: `ValueLabelOverlap` and `ValueLabelSpacing`
-  (4.12). `Hide` keeps the first of two colliding labels and leaves out a label closer
+- `Chart4D.ValueLabelOverlap.Tests.pas`: `ValueLabelOverlap`, `ValueLabelSpacing` and
+  `ValueLabelColor` (4.12). `Hide` keeps the first of two colliding labels and leaves out a label closer
   than the spacing; `None` draws both; `Move` pushes colliding labels apart by exactly the
   spacing, scaled, along the value axis of a `Vertical` and a `Horizontal` chart, keeps
   them in the order of their values, leaves out the last labels in the fixed order when a
   column does not fit, places grouped bar labels exactly where `Hide` does, and leaves
-  labels that collide with nothing where `Hide` draws them.
+  labels that collide with nothing where `Hide` draws them. `ValueLabelColor = Text` draws
+  every label in `TextColor` and `Series` each label in `SeriesColor` of its series, under
+  each of the three overlap rules; on `StackedBar` in the color of its segment's series and
+  on `Dumbbell` in the color of its own dot; the white box stays behind the colored text.
+  The orange series label is darkened to 3 to 1 against the white box, less than to the 4.5
+  to 1 of `MinimumTextContrast`, while the blue one keeps its exact color; a
+  `ValueLabelMinimumContrast` of 4.5 darkens it to 4.5 to 1 even with `MinimumTextContrast`
+  at 0, and a `ValueLabelMinimumContrast` of 0 draws the exact orange.
 
 - `Chart4D.CategoryLabels.Tests.pas`: the category axis label layout of 4.28, against a
   `TRecordingCanvas` with labels of a known measured width so the expected row of each one

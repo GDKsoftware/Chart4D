@@ -174,6 +174,15 @@ type
     /// </summary>
     MinimumTextContrast: Double;
     /// <summary>
+    /// The WCAG contrast ratio a value label in its series color, with
+    /// <c>ValueLabelColor</c> set to <c>Series</c>, must reach against the label box. A
+    /// series color below it is darkened in the same hue until it does. Default 3, the WCAG
+    /// minimum for large text and graphical objects, so a label stays close to the color of
+    /// its line. 1 never darkens, and neither does 0, the value of a zeroed record; 4.5 is
+    /// the WCAG minimum for normal text.
+    /// </summary>
+    ValueLabelMinimumContrast: Double;
+    /// <summary>
     /// The colors <c>TChartPlot.SeriesColor</c> and <c>TChartPlot.CategoryColor</c> cycle
     /// through, the first one again after the last. Empty, the default and what a zeroed
     /// record holds, means <c>DefaultPalette</c>. A plot keeps its own copy, so change it by
@@ -189,10 +198,17 @@ type
 
   /// <summary>
   /// The color arithmetic behind text that has to stay legible on colored ink:
-  /// compositing one color over another, WCAG relative luminance and contrast ratio, and
-  /// picking the more legible of two text colors on a background.
+  /// compositing one color over another, WCAG relative luminance and contrast ratio,
+  /// picking the more legible of two text colors on a background, and darkening a color
+  /// until it reads on one.
   /// </summary>
   TChartColors = record
+  private const
+    DarkeningSteps = 100;
+  private
+    class function Darkened(const Color: TAlphaColor; const Factor: Double): TAlphaColor; static;
+
+  public
     /// <summary>
     /// Returns <c>Over</c> composited on top of <c>Under</c> with the "over" operator,
     /// using each color's own alpha. An opaque <c>Over</c> returns itself, a fully
@@ -218,6 +234,16 @@ type
     /// </summary>
     class function ReadableTextColor(const Preferred, Background: TAlphaColor;
                                      const MinimumContrast: Double = MaximumContrastRatio): TAlphaColor; static;
+    /// <summary>
+    /// Returns <c>Color</c> when its contrast ratio against <c>Background</c> reaches
+    /// <c>MinimumContrast</c>. Otherwise darkens it in steps of 1 percent, scaling red,
+    /// green and blue alike toward black so the hue stays, and returns the first step that
+    /// reaches the minimum. Alpha is kept. When no step does, not even black, it returns the
+    /// step that contrasts most, black on a light background. A minimum of 1 or less always
+    /// returns <c>Color</c>.
+    /// </summary>
+    class function DarkenedForContrast(const Color, Background: TAlphaColor;
+                                       const MinimumContrast: Double): TAlphaColor; static;
   end;
 
 implementation
@@ -265,6 +291,7 @@ begin
   Result.DonutInnerRadiusFactor := 0.6;
   Result.LabelBackgroundColor := ChartLabelBackground;
   Result.MinimumTextContrast := 4.5;
+  Result.ValueLabelMinimumContrast := 3;
   Result.Palette := [];
 end;
 
@@ -328,6 +355,42 @@ begin
     Result := Preferred
   else
     Result := TAlphaColors.White;
+end;
+
+class function TChartColors.DarkenedForContrast(const Color, Background: TAlphaColor;
+                                                const MinimumContrast: Double): TAlphaColor;
+begin
+  Result := Color;
+  var BestContrast := ContrastRatio(Color, Background);
+
+  for var Step := 0 to DarkeningSteps do
+  begin
+    const Candidate = Darkened(Color, 1 - Step / DarkeningSteps);
+    const Contrast = ContrastRatio(Candidate, Background);
+    const IsReadable = (Contrast >= MinimumContrast);
+    if IsReadable then
+      Exit(Candidate);
+
+    const IsBetter = (Contrast > BestContrast);
+    if IsBetter then
+    begin
+      Result := Candidate;
+      BestContrast := Contrast;
+    end;
+  end;
+end;
+
+/// <summary>
+/// <c>Color</c> with its red, green and blue multiplied by <c>Factor</c>, from 1 for the
+/// color itself to 0 for black, at the same alpha.
+/// </summary>
+class function TChartColors.Darkened(const Color: TAlphaColor; const Factor: Double): TAlphaColor;
+begin
+  var Channels := TAlphaColorRec(Color);
+  Channels.R := Round(Channels.R * Factor);
+  Channels.G := Round(Channels.G * Factor);
+  Channels.B := Round(Channels.B * Factor);
+  Result := Channels.Color;
 end;
 
 end.

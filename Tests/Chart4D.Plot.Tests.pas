@@ -169,6 +169,9 @@ type
     procedure ValueLabelSpacing_Default_IsZero;
 
     [Test]
+    procedure ValueLabelColor_Default_IsText;
+
+    [Test]
     procedure LegendLabels_Default_IsName;
 
     [Test]
@@ -215,6 +218,9 @@ type
 
     [Test]
     procedure SetValueLabelSpacing_Called_FiresOnChanged;
+
+    [Test]
+    procedure SetValueLabelColor_Called_FiresOnChanged;
 
     [Test]
     procedure SetDonutCenterText_Called_FiresOnChanged;
@@ -660,6 +666,12 @@ begin
     'Value label boxes must keep being allowed to touch until a caller asks for a gap');
 end;
 
+procedure TChartPlotLifecycleTests.ValueLabelColor_Default_IsText;
+begin
+  Assert.AreEqual<TValueLabelColor>(TValueLabelColor.Text, FPlot.ValueLabelColor,
+    'Value labels must keep the text colour until a caller asks for the series colour');
+end;
+
 procedure TChartPlotLifecycleTests.LegendLabels_Default_IsName;
 begin
   Assert.AreEqual<TLegendLabelMode>(TLegendLabelMode.Name, FPlot.LegendLabels,
@@ -752,6 +764,13 @@ end;
 procedure TChartPlotOnChangedTests.SetValueLabelSpacing_Called_FiresOnChanged;
 begin
   FPlot.ValueLabelSpacing := 4;
+
+  Assert.AreEqual(1, FChangedCount);
+end;
+
+procedure TChartPlotOnChangedTests.SetValueLabelColor_Called_FiresOnChanged;
+begin
+  FPlot.ValueLabelColor := TValueLabelColor.Series;
 
   Assert.AreEqual(1, FChangedCount);
 end;

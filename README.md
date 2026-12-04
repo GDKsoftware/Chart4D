@@ -124,6 +124,19 @@ Plot.ValueLabelSpacing := 2;                        // smallest gap between two 
 labels `Hide` would leave out go first. On bar charts `Move` acts as `Hide`, because a label
 moved along the value axis would cover the end of its bar.
 
+`ValueLabelColor := TValueLabelColor.Series` draws each label in the color of its series
+instead of the text color; the white box stays. A series color too light to read, such as
+the palette orange, is darkened in the same hue until it reaches the style's
+`ValueLabelMinimumContrast`, 3 to 1 by default. For a line chart with several series,
+label the ends of the lines, move them apart and color them like their line, the way
+Datawrapper does:
+
+```pascal
+Plot.ValueLabels := TValueLabelMode.FirstAndLast;
+Plot.ValueLabelOverlap := TValueLabelOverlap.Move;
+Plot.ValueLabelColor := TValueLabelColor.Series;
+```
+
 Pie and donut segments label themselves, "Fossil (70%)" by default. When the legend already
 names the categories, show the share alone:
 
@@ -516,11 +529,11 @@ search path, then create the control in code.
 Drop a `TChart4D` on a form and the Object Inspector carries the settings that hold a
 single value: `Kind`, `Title`, `Subtitle`, `TitleAlignment`, `SubtitleAlignment`, `Source`,
 `Orientation`, `StackMode`, `LegendPosition`, `LegendReversed`, `LegendForSingleItem`,
-`ValueLabels`, `ValueLabelOverlap`, `ValueLabelSpacing`, `HighlightedSeriesIndex`,
-`DonutCenterText`, `ShowTooltips` and `TooltipFormat`. Each one mirrors the property of the
-same name on `Plot`, or, for the two tooltip settings, on the control's `TChartView`, so
-setting it in the designer and setting
-it in code do the same thing.
+`ValueLabels`, `ValueLabelOverlap`, `ValueLabelSpacing`, `ValueLabelColor`,
+`HighlightedSeriesIndex`, `DonutCenterText`, `ShowTooltips` and `TooltipFormat`. Each one
+mirrors the property of the same name on `Plot`, or, for the two tooltip settings, on the
+control's `TChartView`, so setting it in the designer and setting it in code do the same
+thing.
 
 Series, categories and annotations stay in code. They are lists rather than single values
 and do not stream to a DFM, so a control with an empty plot draws a sample chart in the

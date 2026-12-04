@@ -146,6 +146,7 @@ begin
   FSettings.ValueLabels := TValueLabelMode.Extremes;
   FSettings.ValueLabelOverlap := TValueLabelOverlap.Move;
   FSettings.ValueLabelSpacing := 3;
+  FSettings.ValueLabelColor := TValueLabelColor.Series;
   FSettings.SegmentLabels := TSegmentLabelMode.Percentage;
   FSettings.SegmentLabelDecimals := 1;
   FSettings.SegmentLabelPosition := TSegmentLabelPosition.Outside;
@@ -162,6 +163,7 @@ begin
   Assert.AreEqual<TValueLabelMode>(TValueLabelMode.Extremes, FPreview.ValueLabels);
   Assert.AreEqual<TValueLabelOverlap>(TValueLabelOverlap.Move, FPreview.ValueLabelOverlap);
   Assert.AreEqual(3, FPreview.ValueLabelSpacing);
+  Assert.AreEqual<TValueLabelColor>(TValueLabelColor.Series, FPreview.ValueLabelColor);
   Assert.AreEqual<TSegmentLabelMode>(TSegmentLabelMode.Percentage, FPreview.SegmentLabels);
   Assert.AreEqual(1, FPreview.SegmentLabelDecimals);
   Assert.AreEqual<TSegmentLabelPosition>(TSegmentLabelPosition.Outside, FPreview.SegmentLabelPosition);
