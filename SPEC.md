@@ -1239,7 +1239,14 @@ bottom-edge axis is visible (which edge that is follows `Orientation`, exactly a
 `ComputeLeftInset` and `ComputeBottomAxisLabelHeight` already determine it). A value label
 therefore never covers an axis break or category label; it is moved inside the plot area
 instead. It is never dropped for overlapping an axis label, because an axis label is
-secondary furniture and a value label is the subject of the chart. `Pie` and `Donut` have
+secondary furniture and a value label is the subject of the chart. When zero lies inside
+the value range and every value of the chart lies on one side of it (the data range of
+4.8, before headroom), the bounds are also narrowed to the zero line on the other side:
+with no value below zero the bottom edge moves up to it (the left edge moves right to it
+when `Horizontal`), with no value above zero the top edge moves down to it (the right edge
+moves left to it). The headroom below or above the data then holds marks only, so a label,
+under `Hide`, `None` and `Move` alike, never sits across the zero line from all of the data,
+next to the axis labels, where it would read as one of them. `Pie` and `Donut` have
 no axis labels, so no narrowing applies to their segment labels and the plain
 margin-adjusted bounds are used.
 
@@ -2582,7 +2589,11 @@ read from the `BDS` environment variable, defaulting to
   spacing, scaled, along the value axis of a `Vertical` and a `Horizontal` chart, keeps
   them in the order of their values, leaves out the last labels in the fixed order when a
   column does not fit, places grouped bar labels exactly where `Hide` does, and leaves
-  labels that collide with nothing where `Hide` draws them. `ValueLabelColor = Text` draws
+  labels that collide with nothing where `Hide` draws them. Lines that start at zero keep
+  every moved label above the zero line rather than in the headroom below it, a valley at
+  zero in data without negative values keeps its label on the side of the data under each
+  of the three rules and in both orientations, and a peak at zero in data without positive
+  values keeps its label below the zero line. `ValueLabelColor = Text` draws
   every label in `TextColor` and `Series` each label in `SeriesColor` of its series, under
   each of the three overlap rules; on `StackedBar` in the color of its segment's series and
   on `Dumbbell` in the color of its own dot; the white box stays behind the colored text.

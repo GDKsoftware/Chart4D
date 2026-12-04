@@ -572,13 +572,15 @@ type
 
   /// <summary>
   /// The plotted value-axis range and the breaks (with their labels) drawn as gridlines
-  /// and axis text, as computed by <c>TValueAxisEngine</c>.
+  /// and axis text, as computed by <c>TValueAxisEngine</c>, and <c>DataRange</c>, the range
+  /// of the values themselves before any headroom, offset or override widened it.
   /// </summary>
   TValueAxisRange = record
     Min: Double;
     Max: Double;
     Breaks: TArray<Double>;
     BreakLabels: TArray<string>;
+    DataRange: TValueRange;
   end;
 
   /// <summary>
@@ -1201,6 +1203,7 @@ type
     FPlotFrame: TRectF;
     FPlotBounds: TRectF;
     FValueRange: TValueRange;
+    FDataRange: TValueRange;
     FValueBreaks: TArray<Double>;
     FValueBreakLabels: TArray<string>;
     FCategoryLabels: TArray<string>;
@@ -1294,6 +1297,7 @@ type
                                         const TextStyle: TChartTextStyle);
     function MarginBounds: TRectF;
     function ValueLabelClampBounds: TRectF;
+    function NarrowedToTheDataSideOfZero(const Bounds: TRectF): TRectF;
 
     procedure DrawRangeOverlays;
     procedure DrawHorizontalRangeOverlay(const Annotation: TChartAnnotation);
@@ -2034,6 +2038,7 @@ begin
     Exit(ComputeLogarithmicRange);
 
   const RawRange = ComputeRawValueRange;
+  Result.DataRange := RawRange;
   const HeadroomRange = ApplyHeadroom(RawRange);
   const AutomaticRange = HeadroomRange.WithOffsets(FPlot.YAxis);
   const FinalRange = AutomaticRange.WithOverrides(FPlot.YAxis);
@@ -2151,6 +2156,7 @@ begin
   ValidateLogAxisValues;
 
   const RawRange = ComputeLogAxisDataRange;
+  Result.DataRange := RawRange;
   const Epsilon = 1E-9;
   const MinExponent: Integer = Floor(LogN(LogBase, RawRange.Min) + Epsilon);
   const MaxExponent: Integer = Ceil(LogN(LogBase, RawRange.Max) - Epsilon);
@@ -2186,6 +2192,7 @@ begin
   end;
 
   const FullRange = TValueRange.Create(0, 1);
+  Result.DataRange := FullRange;
   const AutomaticRange = FullRange.WithOffsets(FPlot.YAxis);
   const ProportionRange = AutomaticRange.WithOverrides(FPlot.YAxis);
   Result.Min := ProportionRange.Min;
@@ -4557,6 +4564,7 @@ begin
   try
     const Range = AxisEngine.Compute;
     FValueRange := TValueRange.Create(Range.Min, Range.Max);
+    FDataRange := Range.DataRange;
     FValueBreaks := Range.Breaks;
     FValueBreakLabels := Range.BreakLabels;
   finally
@@ -5627,6 +5635,44 @@ begin
 
   if BottomEdgeAxisVisible(IsHorizontal) then
     Result.Bottom := Min(Result.Bottom, FPlotFrame.Bottom);
+
+  Result := NarrowedToTheDataSideOfZero(Result);
+end;
+
+/// <summary>
+/// <c>Bounds</c> narrowed to the zero line when every value of the chart lies on one side
+/// of it: the bottom edge moves up to that line when no value is below zero, the top edge
+/// moves down to it when no value is above zero, and on a <c>Horizontal</c> chart the left
+/// and right edge do the same. The headroom the value axis keeps beyond the data (SPEC.md
+/// 4.8) then stays free of labels, so a label never sits across the zero line from all of
+/// the data, where it reads as an axis label.
+/// </summary>
+function TChartRenderJob.NarrowedToTheDataSideOfZero(const Bounds: TRectF): TRectF;
+begin
+  Result := Bounds;
+
+  const IsZeroInRange = (FValueRange.Min <= 0) and (FValueRange.Max >= 0);
+  if not IsZeroInRange then
+    Exit;
+
+  const ZeroPixel = MapValue(0);
+  const IsHorizontal = (FPlot.Orientation = TChartOrientation.Horizontal);
+  const HasNoValueBelowZero = (FDataRange.Min >= 0);
+  const HasNoValueAboveZero = (FDataRange.Max <= 0);
+  if HasNoValueBelowZero then
+  begin
+    if IsHorizontal then
+      Result.Left := Max(Result.Left, ZeroPixel)
+    else
+      Result.Bottom := Min(Result.Bottom, ZeroPixel);
+  end
+  else if HasNoValueAboveZero then
+  begin
+    if IsHorizontal then
+      Result.Right := Min(Result.Right, ZeroPixel)
+    else
+      Result.Top := Max(Result.Top, ZeroPixel);
+  end;
 end;
 
 procedure TChartRenderJob.DrawSegmentAnnotation(const Annotation: TChartAnnotation);
