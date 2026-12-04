@@ -37,6 +37,9 @@ type
     function CreateLinePlot(const Value: Double): TChartPlot;
     function CreateBarPlot(const Kind: TChartKind; const Orientation: TChartOrientation;
                            const Value: Double): TChartPlot;
+    function CreateThinBarPlot(const Kind: TChartKind; const Orientation: TChartOrientation;
+                               const Value: Double): TChartPlot;
+    function ThinHistogramValues(const CountPerBin: Double): TArray<Double>;
     procedure RenderPlot(const Plot: TChartPlot);
     function ValueLabelBoxes: TArray<TRectF>;
     function LabelBox(const Value: Double): TRectF;
@@ -90,6 +93,15 @@ type
     procedure BarValueLabelPosition_InsideOnABarTooShort_FallsBackToOutside(const Orientation: TChartOrientation);
 
     [Test]
+    [TestCase('BarVertical', 'Bar,Vertical')]
+    [TestCase('BarHorizontal', 'Bar,Horizontal')]
+    [TestCase('GroupedBarVertical', 'GroupedBar,Vertical')]
+    [TestCase('StackedBarHorizontal', 'StackedBar,Horizontal')]
+    [TestCase('HistogramVertical', 'Histogram,Vertical')]
+    procedure BarValueLabelPosition_InsideOnABarThinnerThanTheLabel_FallsBackToOutside(
+      const Kind: TChartKind; const Orientation: TChartOrientation);
+
+    [Test]
     [TestCase('Vertical', 'Vertical')]
     [TestCase('Horizontal', 'Horizontal')]
     procedure BarValueLabelPosition_Auto_PutsTheLabelPastTheEndOrInsideWithoutRoom(const Orientation: TChartOrientation);
@@ -114,6 +126,7 @@ const
   ChartWidth = 640;
   ChartHeight = 450;
   DefaultDistance = 4;
+  ThinBarCount = 30;
 
 procedure TChartValueLabelPlacementTests.Setup;
 begin
@@ -171,6 +184,60 @@ begin
   YAxis.MaxValue := 1000;
   Result.YAxis := YAxis;
   Result.ValueLabels := TValueLabelMode.All;
+end;
+
+/// <summary>
+/// <c>ThinBarCount</c> bars of <c>Value</c> on a 0 to 1000 value axis, of the given
+/// bar-shaped kind: long enough to hold their labels, but thinner than a label box is
+/// across them. A histogram gets as many bins, each holding <c>Value</c> values.
+/// </summary>
+function TChartValueLabelPlacementTests.CreateThinBarPlot(const Kind: TChartKind;
+                                                          const Orientation: TChartOrientation;
+                                                          const Value: Double): TChartPlot;
+begin
+  Result := TChartPlot.Create;
+  const IsHistogram = (Kind = TChartKind.Histogram);
+  if IsHistogram then
+  begin
+    Result.SetHistogramData(ThinHistogramValues(Value), 1);
+  end
+  else
+  begin
+    var Categories: TArray<string>;
+    var Values: TArray<Double>;
+    SetLength(Categories, ThinBarCount);
+    SetLength(Values, ThinBarCount);
+    for var Index := 0 to ThinBarCount - 1 do
+    begin
+      Categories[Index] := Format('C%d', [Index]);
+      Values[Index] := Value;
+    end;
+    Result.Kind := Kind;
+    Result.Categories := Categories;
+    Result.AddSeries('Bars', Values);
+  end;
+
+  Result.Orientation := Orientation;
+  var YAxis := Result.YAxis;
+  YAxis.MinValue := 0;
+  YAxis.MaxValue := 1000;
+  Result.YAxis := YAxis;
+  Result.ValueLabels := TValueLabelMode.All;
+end;
+
+/// <summary>
+/// Values for <c>ThinBarCount</c> histogram bins of width 1, each holding
+/// <c>CountPerBin</c> of them.
+/// </summary>
+function TChartValueLabelPlacementTests.ThinHistogramValues(const CountPerBin: Double): TArray<Double>;
+begin
+  const ValuesPerBin = Round(CountPerBin);
+  SetLength(Result, ThinBarCount * ValuesPerBin);
+  for var Index := 0 to High(Result) do
+  begin
+    const Bin = Index div ValuesPerBin;
+    Result[Index] := Bin + 0.5;
+  end;
 end;
 
 procedure TChartValueLabelPlacementTests.RenderPlot(const Plot: TChartPlot);
@@ -355,6 +422,23 @@ begin
     const Gap = GapAlongValueAxis(DataPoint(5).Bounds, LabelBox(5), Orientation);
     Assert.AreEqual(Single(DefaultDistance), Gap, 0.01,
       'a label that does not fit inside its bar must sit past its end instead');
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelPlacementTests.BarValueLabelPosition_InsideOnABarThinnerThanTheLabel_FallsBackToOutside(
+  const Kind: TChartKind; const Orientation: TChartOrientation);
+begin
+  const Plot = CreateThinBarPlot(Kind, Orientation, 500);
+  try
+    Plot.BarValueLabelPosition := TBarValueLabelPosition.Inside;
+
+    RenderPlot(Plot);
+
+    const Gap = GapAlongValueAxis(DataPoint(500).Bounds, LabelBox(500), Orientation);
+    Assert.AreEqual(Single(DefaultDistance), Gap, 0.01,
+      'a label wider than its bar is thick must sit past the end of the bar instead');
   finally
     Plot.Free;
   end;
