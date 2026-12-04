@@ -335,6 +335,10 @@ type
   TAxisOptions = record
     MinValue: Double;              // NaN = automatic
     MaxValue: Double;              // NaN = automatic
+    MinOffset: Double;             // default 0; added to an automatic minimum; see 4.34
+    MaxOffset: Double;             // default 0; added to an automatic maximum; see 4.34
+    StartOnTick: Boolean;          // default False; automatic minimum down to a break; see 4.34
+    EndOnTick: Boolean;            // default False; automatic maximum up to a break; see 4.34
     Breaks: TArray<Double>;        // empty = automatic (NiceBreaks)
     BreakLabels: TArray<string>;   // empty = automatic (BuildLabels)
     UseThousandSeparator: Boolean; // default False
@@ -350,10 +354,17 @@ type
     class function Default: TAxisOptions; static;
   end;
 
+  TNiceAxisRange = record
+    Range: TValueRange;            // the plotted range, widened per StartOnTick/EndOnTick
+    Breaks: TArray<Double>;        // the nice breaks inside Range
+  end;
+
   TAxisScale = class
   public
     class function NiceBreaks(const MinValue, MaxValue: Double;
                               const TargetCount: Integer = 5): TArray<Double>; static;
+    class function NiceAxisRange(const Range: TValueRange; const Options: TAxisOptions;
+                                 const TargetCount: Integer = 5): TNiceAxisRange; static;
     class function FormatValue(const Value: Double;
                                const UseThousandSeparator: Boolean): string; overload; static;
     class function FormatValue(const Value: Double; const UseThousandSeparator: Boolean;
@@ -663,7 +674,8 @@ add 4% headroom below the data minimum whenever `YAxis.MinValue` is automatic, r
 of sign. `Bar`, `GroupedBar`, `StackedBar`, `Histogram`
 and `Area` keep their zero baseline and stay out of this rule. Manual
 `MinValue`/`MaxValue`/`Breaks` in the axis options override all of this,
-as does a logarithmic scale, which replaces headroom entirely (4.15). Gridlines are drawn
+as does a logarithmic scale, which replaces headroom entirely (4.15).
+`MinOffset`/`MaxOffset` and `StartOnTick`/`EndOnTick` adjust the result (4.34). Gridlines are drawn
 per break across the plot area on the value axis; the baseline at value 0 on top of them
 (never drawn for a logarithmic axis, since 0 cannot be in its range; see 4.15). `Pie`/
 `Donut` have no value axis and skip this whole computation, and skip `DrawAxisLabels`,
@@ -2171,6 +2183,53 @@ the tooltip off for some points and still show which one is hovered.
 The second `TChartTooltip.Draw` overload (4.11) draws a given text, one line per line of the
 text, and only the highlight when the text is empty.
 
+### 4.34 Axis range offsets and ticks at the ends
+
+By default an axis ends where its automatic range ends, and the breaks `NiceBreaks` places
+inside it, so the last break can fall short of the last data point. Other chart libraries
+offer the same two controls: Highcharts has `startOnTick`/`endOnTick` on an axis, and
+TeeChart moves the axis ends by `MinimumOffset`/`MaximumOffset` (in pixels there).
+
+`TAxisOptions` (4.5) carries four fields for this, each a no-op at its default:
+
+- `MinOffset: Double` and `MaxOffset: Double`, default 0: an amount in data units added to
+  the automatic minimum and maximum. A negative offset lowers the end, so an automatic
+  range of 0..100 with `MinOffset = -10` and `MaxOffset = 10` becomes -10..110.
+- `StartOnTick: Boolean` and `EndOnTick: Boolean`, default `False`: move the automatic
+  minimum down, and the automatic maximum up, to the nearest automatic break, so the first
+  and last break lie at or beyond the first and last data point.
+
+The automatic range is the end result of 4.8: the zero baseline of `Bar`, `GroupedBar`,
+`StackedBar`, `Histogram` and `Area` and the 4% headroom are already in it, so the offsets
+move the baseline and come on top of the headroom. The order is: automatic range, offsets
+(`TValueRange.WithOffsets`), manual `MinValue`/`MaxValue` (`WithOverrides`, which still
+raises on a reversed range, including one the offsets reversed), the opening up of a
+degenerate range (`ExpandedIfDegenerate`, so offsets that open a collapsed range replace
+the plus and minus one), and then the ticks. An end set with `MinValue` or `MaxValue` ignores
+both its offset and its tick option.
+
+The ticks come from `TAxisScale.NiceAxisRange(Range, Options)`: it picks the nice step for
+`Range` exactly as `NiceBreaks` does, moves each end the options ask for out to the next
+multiple of that step (`TValueRange.ExtendedToTicks`), and places the breaks at that same
+step. Picking the step again from the widened range could choose a larger one (0..104 picks
+20, 0..120 would pick 50), and leave the outer break short of the end it was moved to. With
+both tick options off, `NiceAxisRange` gives `Range` and `NiceBreaks(Range.Min, Range.Max)`
+unchanged.
+
+The fields apply where `MinValue`/`MaxValue` apply: the value axis (`YAxis`) of every
+chart kind with one, and a continuous X axis (`XAxis` of `Line`, `Area` and `Scatter`). A
+discrete category axis has no range and ignores them. The ticks need automatic breaks, so
+`StartOnTick`/`EndOnTick` do nothing with manual `Breaks`, on a date axis (4.16), whose
+breaks follow the calendar, on the `StackMode.Proportions` axis, whose breaks are fixed, and
+on a logarithmic axis, whose automatic range already starts and ends on a break (4.15). The
+offsets do apply to those axes. On a logarithmic axis they are added to the snapped range,
+and a range whose minimum ends up at 0 or below raises
+`EChart4DException.CreateFmt(SLogAxisRequiresPositiveValues, [Min])`, whether or not the
+breaks are manual.
+
+The fields live on the axis options record only, like `MinValue` and `MaxValue`; the
+controls reach them through `Plot.YAxis` and `Plot.XAxis`.
+
 ## 5. Tests (Tests\, DUnitX)
 
 Console project `Chart4D.Tests.dpr` + `build.bat` (dcc32; the RAD Studio location is
@@ -2380,6 +2439,21 @@ read from the `BDS` environment variable, defaulting to
   With every value 0 both entries read 0%. On a pie of three equal segments without
   segment labels, each category entry reads `'A (33%)'`; a `LegendLabelDecimals` of 1 draws
   `'33.3%'`, and `'33,3%'` under a Dutch `YAxis.LocaleName`.
+
+- `Chart4D.AxisRange.Tests.pas`: the axis range options of 4.34. `WithOffsets` turns 0..100
+  with offsets of -10 and 10 into -10..110 and leaves manual ends to `WithOverrides`;
+  `ExtendedToTicks` moves each end to the next multiple only when asked, and leaves an end
+  already on a multiple or set manually; `NiceAxisRange` matches `NiceBreaks` by default and
+  keeps the step of the unwidened range. Against a `TRecordingCanvas` and the layout of the
+  render (4.31): a bar chart of 20, 50 and 100 keeps 0..104 by default, and offsets of -10
+  and 10 give -10..114; a negative `MaxOffset` lowers the maximum; manual `MinValue` and
+  `MaxValue` ignore their offsets; offsets that reverse the range raise; a flat line with
+  offsets of -2 and 2 spans 3..7; `EndOnTick` gives that bar chart 0..120 with a break every
+  20; `StartOnTick` starts a line chart at its first break; offsets with both tick options
+  give -50..150; a manual maximum or manual breaks keep the range; on a logarithmic axis an
+  offset to 0 or below raises, also with manual breaks, and a positive `MaxOffset` raises
+  the maximum. On a continuous X axis over 0..33 the label 40 appears only with `EndOnTick`
+  or a `MaxOffset` of 10, and a `MinOffset` of -10 adds a break at -10.
 
 - `Chart4D.Catalog.Tests.pas`: for the shared demo catalogue
   (`Examples\Common\Chart4DDemo.Catalog.pas`, 7), the numbers and names parsed back out of

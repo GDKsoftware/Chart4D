@@ -438,10 +438,10 @@ type
     function ComputeStackedValueRange: TValueRange;
     function ComputeDumbbellValueRange: TValueRange;
     function ApplyHeadroom(const Range: TValueRange): TValueRange;
-    function ComputeValueBreaks(const Range: TValueRange): TArray<Double>;
     function ComputeLogarithmicRange: TValueAxisRange;
     procedure ValidateLogAxisValues;
     procedure ValidateLogAxisOverride(const Value: Double);
+    procedure ValidateLogAxisRange(const Range: TValueRange);
     procedure ValidateLogAxisValueArray(const Values: TArray<Double>);
     function ComputeLogAxisDataRange: TValueRange;
   public
@@ -1044,6 +1044,8 @@ type
     procedure ComputeCategoryAxis;
     procedure ComputeDiscreteCategoryAxis;
     procedure ComputeContinuousXAxis;
+    procedure ComputeNiceXAxis(const Range: TValueRange);
+    procedure ComputeManualOrDateXAxis(const Range: TValueRange);
     function ComputeXDataRange: TValueRange;
 
     procedure PerformLayout;
@@ -1524,14 +1526,24 @@ begin
     Exit(ComputeLogarithmicRange);
 
   const RawRange = ComputeRawValueRange;
-  var FinalRange := ApplyHeadroom(RawRange).WithOverrides(FPlot.YAxis);
+  const HeadroomRange = ApplyHeadroom(RawRange);
+  const AutomaticRange = HeadroomRange.WithOffsets(FPlot.YAxis);
+  const FinalRange = AutomaticRange.WithOverrides(FPlot.YAxis);
 
-  if not FPlot.YAxis.HasManualBreaks then
-    FinalRange := FinalRange.ExpandedIfDegenerate;
+  if FPlot.YAxis.HasManualBreaks then
+  begin
+    Result.Min := FinalRange.Min;
+    Result.Max := FinalRange.Max;
+    Result.Breaks := FPlot.YAxis.Breaks;
+  end
+  else
+  begin
+    const NiceRange = TAxisScale.NiceAxisRange(FinalRange, FPlot.YAxis);
+    Result.Min := NiceRange.Range.Min;
+    Result.Max := NiceRange.Range.Max;
+    Result.Breaks := NiceRange.Breaks;
+  end;
 
-  Result.Min := FinalRange.Min;
-  Result.Max := FinalRange.Max;
-  Result.Breaks := ComputeValueBreaks(FinalRange);
   Result.BreakLabels := BuildValueBreakLabels(Result.Breaks);
 end;
 
@@ -1600,6 +1612,13 @@ begin
     raise EChart4DException.CreateFmt(SLogAxisRequiresPositiveValues, [Value]);
 end;
 
+procedure TValueAxisEngine.ValidateLogAxisRange(const Range: TValueRange);
+begin
+  const HasNonPositiveMin = (Range.Min <= 0);
+  if HasNonPositiveMin then
+    raise EChart4DException.CreateFmt(SLogAxisRequiresPositiveValues, [Range.Min]);
+end;
+
 function TValueAxisEngine.ComputeLogAxisDataRange: TValueRange;
 begin
   const HasEndValues = TChartKindTraits.HasEndValues(FPlot.Kind);
@@ -1630,7 +1649,10 @@ begin
 
   const SnappedRange = TValueRange.Create(Power(LogBase, MinExponent), Power(LogBase, MaxExponent));
 
-  const FinalRange = SnappedRange.WithOverrides(FPlot.YAxis);
+  const OffsetRange = SnappedRange.WithOffsets(FPlot.YAxis);
+  const FinalRange = OffsetRange.WithOverrides(FPlot.YAxis);
+  ValidateLogAxisRange(FinalRange);
+
   Result.Min := FinalRange.Min;
   Result.Max := FinalRange.Max;
 
@@ -1655,7 +1677,9 @@ begin
     Result.BreakLabels := BuildPercentageLabels(Result.Breaks);
   end;
 
-  const ProportionRange = TValueRange.Create(0, 1).WithOverrides(FPlot.YAxis);
+  const FullRange = TValueRange.Create(0, 1);
+  const AutomaticRange = FullRange.WithOffsets(FPlot.YAxis);
+  const ProportionRange = AutomaticRange.WithOverrides(FPlot.YAxis);
   Result.Min := ProportionRange.Min;
   Result.Max := ProportionRange.Max;
 end;
@@ -1739,14 +1763,6 @@ begin
   const ShouldExtendBelow = TChartKindTraits.MarksPositionNotBaseline(FPlot.Kind) and MinIsAutomatic;
   if ShouldExtendBelow then
     Result.Min := Range.Min - Headroom;
-end;
-
-function TValueAxisEngine.ComputeValueBreaks(const Range: TValueRange): TArray<Double>;
-begin
-  if FPlot.YAxis.HasManualBreaks then
-    Result := FPlot.YAxis.Breaks
-  else
-    Result := TAxisScale.NiceBreaks(Range.Min, Range.Max);
 end;
 
 constructor TLegendEngine.Create(const Plot: TChartPlot; const Canvas: IChartCanvas; const Style: TChartStyle);
@@ -3879,29 +3895,41 @@ end;
 
 procedure TChartRenderJob.ComputeContinuousXAxis;
 begin
-  var FinalRange := ComputeXDataRange.WithOverrides(FPlot.XAxis);
+  const DataRange = ComputeXDataRange;
+  const AutomaticRange = DataRange.WithOffsets(FPlot.XAxis);
+  const FinalRange = AutomaticRange.WithOverrides(FPlot.XAxis);
 
-  const HasManualBreaks = FPlot.XAxis.HasManualBreaks;
-  const IsDateAxis = FPlot.XAxis.IsDateAxis;
-  const UsesNiceBreaks = (not HasManualBreaks) and (not IsDateAxis);
+  const UsesNiceBreaks = (not FPlot.XAxis.HasManualBreaks) and (not FPlot.XAxis.IsDateAxis);
   if UsesNiceBreaks then
-    FinalRange := FinalRange.ExpandedIfDegenerate;
+    ComputeNiceXAxis(FinalRange)
+  else
+    ComputeManualOrDateXAxis(FinalRange);
+end;
 
-  FXRange := FinalRange;
+procedure TChartRenderJob.ComputeNiceXAxis(const Range: TValueRange);
+begin
+  const NiceRange = TAxisScale.NiceAxisRange(Range, FPlot.XAxis);
+
+  FXRange := NiceRange.Range;
+  FXBreaks := NiceRange.Breaks;
+  FXBreakLabels := TAxisScale.BuildLabels(FXBreaks, FPlot.XAxis);
+end;
+
+procedure TChartRenderJob.ComputeManualOrDateXAxis(const Range: TValueRange);
+begin
+  FXRange := Range;
 
   { A DateMode of Auto is resolved exactly once, from the data range, and that one
     concrete mode drives both break placement and label formatting: re-resolving from the
     break span could pick a different granularity near a threshold. See SPEC.md 4.16. }
   var LabelOptions := FPlot.XAxis;
-  if IsDateAxis then
-    LabelOptions.DateMode := TAxisScale.ResolveDateMode(FinalRange.Min, FinalRange.Max, FPlot.XAxis.DateMode);
+  if FPlot.XAxis.IsDateAxis then
+    LabelOptions.DateMode := TAxisScale.ResolveDateMode(Range.Min, Range.Max, FPlot.XAxis.DateMode);
 
-  if HasManualBreaks then
+  if FPlot.XAxis.HasManualBreaks then
     FXBreaks := FPlot.XAxis.Breaks
-  else if IsDateAxis then
-    FXBreaks := TAxisScale.DateBreaks(FinalRange.Min, FinalRange.Max, LabelOptions.DateMode)
   else
-    FXBreaks := TAxisScale.NiceBreaks(FinalRange.Min, FinalRange.Max);
+    FXBreaks := TAxisScale.DateBreaks(Range.Min, Range.Max, LabelOptions.DateMode);
 
   FXBreakLabels := TAxisScale.BuildLabels(FXBreaks, LabelOptions);
 end;
