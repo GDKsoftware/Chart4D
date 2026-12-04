@@ -49,6 +49,10 @@ type
     function DrawnTexts(const Calls: TArray<TCanvasCall>): TArray<string>;
     function UniformCategories(const Count: Integer): TArray<string>;
     function ValuesFor(const Categories: TArray<string>): TArray<Double>;
+    function SmallestLabelGapAt(const AxisLength: Integer; const Layout: TCategoryLabelLayout;
+                                const Orientation: TChartOrientation): Single;
+    function SmallestGapBetweenNeighbours(const Calls: TArray<TCanvasCall>; const IsHorizontal: Boolean): Single;
+    function GapBetween(const Previous, Current: TCanvasCall; const IsHorizontal: Boolean): Single;
 
   public
     [Setup]
@@ -95,6 +99,13 @@ type
 
     [Test]
     procedure StaggeredLayout_ContinuousXAxis_KeepsEveryBreakOnOneRow;
+
+    [Test]
+    [TestCase('SingleRowVertical', 'SingleRow,Vertical')]
+    [TestCase('StaggeredVertical', 'Staggered,Vertical')]
+    [TestCase('SingleRowHorizontal', 'SingleRow,Horizontal')]
+    procedure CategoryLabels_AtEveryAxisLength_KeepTheMinimumGapBetweenNeighboursOnARow(
+      const Layout: TCategoryLabelLayout; const Orientation: TChartOrientation);
   end;
 
 implementation
@@ -120,6 +131,13 @@ const
   TenCountries: TArray<string> = ['Netherlands', 'Belgium', 'France', 'Germany', 'Italy',
                                   'Poland', 'Portugal', 'Romania', 'Spain', 'Sweden'];
   Emissions2020: TArray<Double> = [8.2, 8.0, 4.2, 7.7, 5.0, 7.9, 3.9, 3.9, 4.5, 3.7];
+
+  { The clear space SPEC.md 4.8 keeps between two category labels on one row, in pixels at
+    the reference scale, and the axis lengths swept to find a pair that would come closer
+    than that: every length in between, so some pair lands just short of the gap. }
+  MinimumCategoryLabelGap = 5;
+  ShortestSweptAxis = 300;
+  LongestSweptAxis = 900;
 
 procedure TCategoryLabelLayoutTests.Setup;
 begin
@@ -329,6 +347,73 @@ begin
 
   Assert.Fail(Format('The label "%s" was not drawn', [LabelText]));
   Result := 0;
+end;
+
+/// <summary>
+/// Renders the ten countries as a grouped bar chart whose category axis is
+/// <c>AxisLength</c> pixels long and returns the smallest clear space between two labels
+/// that ended up next to each other on one row, along the category axis.
+/// </summary>
+function TCategoryLabelLayoutTests.SmallestLabelGapAt(const AxisLength: Integer; const Layout: TCategoryLabelLayout;
+                                                      const Orientation: TChartOrientation): Single;
+begin
+  FRecordingCanvas := TRecordingCanvas.Create;
+  FCanvas := FRecordingCanvas;
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.GroupedBar;
+    Plot.Orientation := Orientation;
+    Plot.Categories := TenCountries;
+    Plot.AddSeries('Before', ValuesFor(TenCountries));
+    Plot.AddSeries('After', Emissions2020);
+
+    var AxisOptions := Plot.XAxis;
+    AxisOptions.CategoryLabelLayout := Layout;
+    Plot.XAxis := AxisOptions;
+
+    const IsHorizontal = (Orientation = TChartOrientation.Horizontal);
+    if IsHorizontal then
+      TChartRenderer.Render(Plot, FCanvas, ChartWidth, AxisLength)
+    else
+      TChartRenderer.Render(Plot, FCanvas, AxisLength, ChartHeight);
+
+    Result := SmallestGapBetweenNeighbours(LabelCallsFor(TenCountries), IsHorizontal);
+  finally
+    Plot.Free;
+  end;
+end;
+
+/// <summary>
+/// The smallest clear space between two labels drawn one after the other on the same row.
+/// A horizontal chart has a single column of labels, so every pair there counts.
+/// </summary>
+function TCategoryLabelLayoutTests.SmallestGapBetweenNeighbours(const Calls: TArray<TCanvasCall>;
+                                                                const IsHorizontal: Boolean): Single;
+begin
+  Result := MaxSingle;
+  for var Index := 1 to High(Calls) do
+  begin
+    const Previous = Calls[Index - 1];
+    const Current = Calls[Index];
+    const IsSameRow = IsHorizontal or SameValue(Previous.TextY, Current.TextY, 0.01);
+    if not IsSameRow then
+      Continue;
+
+    const Gap = GapBetween(Previous, Current, IsHorizontal);
+    Result := Min(Result, Gap);
+  end;
+end;
+
+/// <summary>The clear space along the category axis between two centred labels.</summary>
+function TCategoryLabelLayoutTests.GapBetween(const Previous, Current: TCanvasCall; const IsHorizontal: Boolean): Single;
+begin
+  const PreviousSize = FRecordingCanvas.MeasureText(Previous.Text, Previous.TextStyle);
+  const CurrentSize = FRecordingCanvas.MeasureText(Current.Text, Current.TextStyle);
+
+  if IsHorizontal then
+    Result := (Current.TextY - CurrentSize.Height / 2) - (Previous.TextY + PreviousSize.Height / 2)
+  else
+    Result := (Current.TextX - CurrentSize.Width / 2) - (Previous.TextX + PreviousSize.Width / 2);
 end;
 
 procedure TCategoryLabelLayoutTests.DefaultOptions_LeaveTheLayoutSingleRow;
@@ -656,6 +741,18 @@ begin
       'Every break label stays on the one row a continuous axis has');
   finally
     Plot.Free;
+  end;
+end;
+
+procedure TCategoryLabelLayoutTests.CategoryLabels_AtEveryAxisLength_KeepTheMinimumGapBetweenNeighboursOnARow(
+  const Layout: TCategoryLabelLayout; const Orientation: TChartOrientation);
+begin
+  for var AxisLength := ShortestSweptAxis to LongestSweptAxis do
+  begin
+    const Gap = SmallestLabelGapAt(AxisLength, Layout, Orientation);
+    Assert.IsTrue(Gap >= MinimumCategoryLabelGap - 0.01,
+      Format('At %d px two neighbouring labels are %.2f px apart, closer than the %d px gap',
+             [AxisLength, Gap, MinimumCategoryLabelGap]));
   end;
 end;
 
