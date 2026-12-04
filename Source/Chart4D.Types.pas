@@ -83,6 +83,23 @@ type
   TValueLabelMode = (None, All, FirstAndLast, Extremes);
 
   /// <summary>
+  /// What happens to a value label whose box would overlap one drawn before it. <c>None</c>
+  /// draws every label, overlaps and all; <c>Hide</c> leaves the later label out; <c>Move</c>
+  /// pushes the overlapping labels apart along the value axis just far enough, and leaves a
+  /// label out only when the plot has no room left for it. Default <c>Hide</c>.
+  /// </summary>
+  TValueLabelOverlap = (None, Hide, Move);
+
+  /// <summary>
+  /// The colour of the text of a value label. <c>Text</c> uses the style's
+  /// <c>TextColor</c>, like every other label; <c>Series</c> uses the colour of the mark the
+  /// label belongs to, so a label at the end of a line reads as part of that line, darkened
+  /// when it is too light to read as text. The label box stays in the style's
+  /// <c>LabelBackgroundColor</c> either way. Default <c>Text</c>.
+  /// </summary>
+  TValueLabelColor = (Text, Series);
+
+  /// <summary>
   /// The kind of scale a value axis maps data through. Default <c>Linear</c>.
   /// </summary>
   TAxisScaleKind = (Linear, Logarithmic);
@@ -204,6 +221,13 @@ type
     /// mark would otherwise sit on the plot edge.
     /// </summary>
     class function MarksPositionNotBaseline(const Kind: TChartKind): Boolean; static;
+
+    /// <summary>
+    /// Whether the kind draws its data as bars. A value label moved along the value axis
+    /// would cover the end of its bar and make the bar look shorter, so value labels on
+    /// these kinds are never moved.
+    /// </summary>
+    class function DrawsBars(const Kind: TChartKind): Boolean; static;
   end;
 
   /// <summary>
@@ -366,6 +390,11 @@ class function TChartKindTraits.MarksPositionNotBaseline(const Kind: TChartKind)
 begin
   Result := (Kind in [TChartKind.Line, TChartKind.Dumbbell, TChartKind.Range, TChartKind.Arrow,
                       TChartKind.Scatter, TChartKind.DotPlot]);
+end;
+
+class function TChartKindTraits.DrawsBars(const Kind: TChartKind): Boolean;
+begin
+  Result := (Kind in [TChartKind.Bar, TChartKind.GroupedBar, TChartKind.StackedBar, TChartKind.Histogram]);
 end;
 
 end.

@@ -55,6 +55,9 @@ type
     FLegendLabelDecimals: Integer;
     FAnnotations: TArray<TChartAnnotation>;
     FValueLabels: TValueLabelMode;
+    FValueLabelOverlap: TValueLabelOverlap;
+    FValueLabelSpacing: Integer;
+    FValueLabelColor: TValueLabelColor;
     FSegmentLabels: TSegmentLabelMode;
     FSegmentLabelDecimals: Integer;
     FSegmentLabelPosition: TSegmentLabelPosition;
@@ -83,6 +86,9 @@ type
     procedure SetLegendLabels(const Value: TLegendLabelMode);
     procedure SetLegendLabelDecimals(const Value: Integer);
     procedure SetValueLabels(const Value: TValueLabelMode);
+    procedure SetValueLabelOverlap(const Value: TValueLabelOverlap);
+    procedure SetValueLabelSpacing(const Value: Integer);
+    procedure SetValueLabelColor(const Value: TValueLabelColor);
     procedure SetSegmentLabels(const Value: TSegmentLabelMode);
     procedure SetSegmentLabelDecimals(const Value: Integer);
     procedure SetSegmentLabelPosition(const Value: TSegmentLabelPosition);
@@ -253,6 +259,27 @@ type
     /// <summary>Which data points get a built-in value label. Default <c>None</c>.</summary>
     property ValueLabels: TValueLabelMode read FValueLabels write SetValueLabels;
     /// <summary>
+    /// What happens to a value label whose box would overlap one drawn before it. Default
+    /// <c>Hide</c>, which leaves the later label out. <c>Move</c> pushes overlapping labels
+    /// apart along the value axis, <c>None</c> draws them all. Does not apply to the segment
+    /// labels of a <c>Pie</c> or <c>Donut</c>.
+    /// </summary>
+    property ValueLabelOverlap: TValueLabelOverlap read FValueLabelOverlap write SetValueLabelOverlap;
+    /// <summary>
+    /// The smallest gap, in pixels at the reference scale, that <c>Hide</c> and <c>Move</c>
+    /// keep between two value labels. Default 0: boxes may touch but not overlap.
+    /// </summary>
+    property ValueLabelSpacing: Integer read FValueLabelSpacing write SetValueLabelSpacing;
+    /// <summary>
+    /// The colour of the text of a value label. Default <c>Text</c>, the style's
+    /// <c>TextColor</c>. <c>Series</c> draws it in the colour of the mark it labels,
+    /// darkened in the same hue when that is too light to reach the style's
+    /// <c>ValueLabelMinimumContrast</c>; the label box keeps the style's
+    /// <c>LabelBackgroundColor</c>. Does not apply to the segment labels of a <c>Pie</c> or
+    /// <c>Donut</c>.
+    /// </summary>
+    property ValueLabelColor: TValueLabelColor read FValueLabelColor write SetValueLabelColor;
+    /// <summary>
     /// What each segment label of a <c>Pie</c> or <c>Donut</c> chart shows. Default
     /// <c>CategoryAndPercentage</c>. Meaningful only for those two kinds; a <c>None</c>
     /// chart draws no segment labels but keeps its hover tooltips.
@@ -366,6 +393,9 @@ begin
   FLegendLabels := TLegendLabelMode.Name;
   FLegendLabelDecimals := AutomaticDecimals;
   FValueLabels := TValueLabelMode.None;
+  FValueLabelOverlap := TValueLabelOverlap.Hide;
+  FValueLabelSpacing := 0;
+  FValueLabelColor := TValueLabelColor.Text;
   FSegmentLabels := TSegmentLabelMode.CategoryAndPercentage;
   FSegmentLabelDecimals := AutomaticDecimals;
   FSegmentLabelPosition := TSegmentLabelPosition.Inside;
@@ -722,6 +752,24 @@ end;
 procedure TChartPlot.SetValueLabels(const Value: TValueLabelMode);
 begin
   FValueLabels := Value;
+  NotifyChanged;
+end;
+
+procedure TChartPlot.SetValueLabelOverlap(const Value: TValueLabelOverlap);
+begin
+  FValueLabelOverlap := Value;
+  NotifyChanged;
+end;
+
+procedure TChartPlot.SetValueLabelSpacing(const Value: Integer);
+begin
+  FValueLabelSpacing := Value;
+  NotifyChanged;
+end;
+
+procedure TChartPlot.SetValueLabelColor(const Value: TValueLabelColor);
+begin
+  FValueLabelColor := Value;
   NotifyChanged;
 end;
 

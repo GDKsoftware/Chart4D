@@ -202,6 +202,12 @@ type
     procedure SetLegendLabelDecimals(const Value: Integer);
     function GetValueLabels: TValueLabelMode;
     procedure SetValueLabels(const Value: TValueLabelMode);
+    function GetValueLabelOverlap: TValueLabelOverlap;
+    procedure SetValueLabelOverlap(const Value: TValueLabelOverlap);
+    function GetValueLabelSpacing: Integer;
+    procedure SetValueLabelSpacing(const Value: Integer);
+    function GetValueLabelColor: TValueLabelColor;
+    procedure SetValueLabelColor(const Value: TValueLabelColor);
     function GetHighlightedSeriesIndex: Integer;
     procedure SetHighlightedSeriesIndex(const Value: Integer);
     function GetDonutCenterText: string;
@@ -282,6 +288,14 @@ type
     /// <summary>Which data points carry a value label. Mirrors <c>Plot.ValueLabels</c>.</summary>
     property ValueLabels: TValueLabelMode read GetValueLabels write SetValueLabels
       default TValueLabelMode.None;
+    /// <summary>What happens to value labels that would overlap. Mirrors <c>Plot.ValueLabelOverlap</c>.</summary>
+    property ValueLabelOverlap: TValueLabelOverlap read GetValueLabelOverlap write SetValueLabelOverlap
+      default TValueLabelOverlap.Hide;
+    /// <summary>The smallest gap between two value labels. Mirrors <c>Plot.ValueLabelSpacing</c>.</summary>
+    property ValueLabelSpacing: Integer read GetValueLabelSpacing write SetValueLabelSpacing default 0;
+    /// <summary>The colour of the text of a value label. Mirrors <c>Plot.ValueLabelColor</c>.</summary>
+    property ValueLabelColor: TValueLabelColor read GetValueLabelColor write SetValueLabelColor
+      default TValueLabelColor.Text;
     /// <summary>The series drawn in full colour while the rest is muted, or -1 for none. Mirrors <c>Plot.HighlightedSeriesIndex</c>.</summary>
     property HighlightedSeriesIndex: Integer read GetHighlightedSeriesIndex
       write SetHighlightedSeriesIndex default NoHighlightedSeries;
@@ -794,6 +808,36 @@ end;
 procedure TChart4D.SetValueLabels(const Value: TValueLabelMode);
 begin
   FPlot.ValueLabels := Value;
+end;
+
+function TChart4D.GetValueLabelOverlap: TValueLabelOverlap;
+begin
+  Result := FPlot.ValueLabelOverlap;
+end;
+
+procedure TChart4D.SetValueLabelOverlap(const Value: TValueLabelOverlap);
+begin
+  FPlot.ValueLabelOverlap := Value;
+end;
+
+function TChart4D.GetValueLabelSpacing: Integer;
+begin
+  Result := FPlot.ValueLabelSpacing;
+end;
+
+procedure TChart4D.SetValueLabelSpacing(const Value: Integer);
+begin
+  FPlot.ValueLabelSpacing := Value;
+end;
+
+function TChart4D.GetValueLabelColor: TValueLabelColor;
+begin
+  Result := FPlot.ValueLabelColor;
+end;
+
+procedure TChart4D.SetValueLabelColor(const Value: TValueLabelColor);
+begin
+  FPlot.ValueLabelColor := Value;
 end;
 
 function TChart4D.GetHighlightedSeriesIndex: Integer;
