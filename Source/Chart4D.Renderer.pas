@@ -113,6 +113,13 @@ const
   StaggeredCategoryLabelGapAtReferenceScale = 2;
 
   /// <summary>
+  /// The clear space, in pixels at the reference scale, that two category labels on one row
+  /// keep between them, so neighbouring names never run together into one word. The same
+  /// padding Highcharts keeps between its axis labels.
+  /// </summary>
+  CategoryLabelGapAtReferenceScale = 5;
+
+  /// <summary>
   /// How many rows a staggered category axis lays its labels out on. Two is the whole
   /// point of the layout: a label that fits neither row is dropped, exactly as
   /// <c>SingleRow</c> drops one that does not fit its only row.
@@ -1292,6 +1299,7 @@ type
     function IsCategoryAxisStaggered: Boolean;
     function CategoryLabelRowCount: Integer;
     function CategoryLabelRowPitch: Single;
+    function CategoryLabelGap: Single;
     function CategoryLabelExtent(const Index: Integer): Single;
     procedure DrawDiscreteCategoryLabel(const Placement: TCategoryLabelPlacement;
                                         const TextStyle: TChartTextStyle);
@@ -5187,11 +5195,19 @@ begin
 end;
 
 /// <summary>
+/// The clear space two neighbouring category labels on one row keep between them.
+/// </summary>
+function TChartRenderJob.CategoryLabelGap: Single;
+begin
+  Result := CategoryLabelGapAtReferenceScale * FStyle.ScaleFactor;
+end;
+
+/// <summary>
 /// Walks the categories in order and hands each label the first row it fits on, which is
 /// the single-row thinning rule generalized: a label fits an empty row, or one whose last
-/// label is far enough away that the two do not touch. A label that fits no row is
-/// dropped. With one row this selects exactly the indices the rule always selected, index
-/// 0 included, since nothing has been placed when index 0 is offered row 0.
+/// label is far enough away that the two keep <c>CategoryLabelGap</c> between them. A
+/// label that fits no row is dropped. With one row this is the single-row rule, which
+/// always keeps index 0, since nothing has been placed when index 0 is offered row 0.
 /// </summary>
 function TChartRenderJob.CategoryLabelPlacements: TArray<TCategoryLabelPlacement>;
 begin
@@ -5220,8 +5236,8 @@ begin
     begin
       const IsRowEmpty = (LastIndexInRow[Row] = NoLabelPlaced);
       const Distance = (Index - LastIndexInRow[Row]) * FGeometry.CategoryBand;
-      const RequiredGap = (LastExtentInRow[Row] + Extent) / 2;
-      const Fits = IsRowEmpty or (Distance >= RequiredGap);
+      const RequiredDistance = (LastExtentInRow[Row] + Extent) / 2 + CategoryLabelGap;
+      const Fits = IsRowEmpty or (Distance >= RequiredDistance);
       if not Fits then
         Continue;
 

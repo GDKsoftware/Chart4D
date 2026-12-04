@@ -714,8 +714,9 @@ centered under (or left of, when `Orientation = Horizontal`) its band, but is dr
 when it fits beside its neighbours: `TChartRenderJob.CategoryLabelPlacements` walks
 categories left to right (top to bottom when horizontal) and gives each label the first
 axis row it fits on, where a label fits an empty row, or one whose last label is at least
-the average of the two labels' measured extents away (`(Index - LastInRow) *
-CategoryBand` against `IChartCanvas.
+the average of the two labels' measured extents plus `CategoryLabelGapAtReferenceScale` =
+5 px (scaled by `ScaleFactor`) away, so two labels on a row never touch (`(Index -
+LastInRow) * CategoryBand` against `IChartCanvas.
 MeasureText` on the actual label text and the actual `AxisTextStyle`; width for a vertical
 chart, height for a horizontal one, since a horizontal chart stacks its category labels one
 per row down the left edge, where height, not width, is the scarce dimension). A label that
@@ -1971,10 +1972,11 @@ label crowded out of the first row moves to the second instead of disappearing.
 
 Worked example, the ten countries the demo catalogue charts
 (`Examples\Common\Chart4DDemo.Catalog.pas`) on a 640 px axis. The band there is 55.7 px
-while the narrowest pair of neighbours needs 59.4 px, so *every* adjacent pair collides and
-`SingleRow` can only keep every other name, dropping `Belgium`, `Germany`, `Poland`,
-`Romania` and `Sweden`. Two bands apart the widest pair needs 91.8 px against 111.4
-available, so the ones it dropped all fit a second row and `Staggered` keeps all ten.
+while the narrowest pair of neighbours needs 64.4 px, its half widths plus the 5 px gap, so
+*every* adjacent pair collides and `SingleRow` can only keep every other name, dropping
+`Belgium`, `Germany`, `Poland`, `Romania` and `Sweden`. Two bands apart the widest pair
+needs 96.8 px against 111.4 available, so the ones it dropped all fit a second row and
+`Staggered` keeps all ten.
 
 The left end of that axis, drawn to scale at one character per 11 px. `SingleRow`,
 with nothing where the dropped names were:
@@ -2619,7 +2621,9 @@ read from the `BDS` environment variable, defaulting to
   on the worked ten-country example of 4.28, `SingleRow` keeps exactly the five names that
   section names and drops the other five, while `Staggered` labels all ten and alternates
   their rows, each second-row label still centred on its own band, exactly midway between
-  the first-row labels either side of it; the
+  the first-row labels either side of it; at every axis length from 300 to 900 px, two
+  labels next to each other on a row keep at least the 5 px gap of 4.8, on one row and on
+  two, and down the side of a horizontal chart; the
   second row stays inside the chart and is paid for by a shorter plot area; a horizontal
   chart crowded enough to drop labels draws exactly the same calls under `Staggered` as
   under `SingleRow`; and a continuous X axis ignores the setting.
