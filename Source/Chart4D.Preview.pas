@@ -94,6 +94,8 @@ begin
   Preview.ValueLabelOverlap := Settings.ValueLabelOverlap;
   Preview.ValueLabelSpacing := Settings.ValueLabelSpacing;
   Preview.ValueLabelColor := Settings.ValueLabelColor;
+  Preview.ValueLabelDistance := Settings.ValueLabelDistance;
+  Preview.BarValueLabelPosition := Settings.BarValueLabelPosition;
   Preview.SegmentLabels := Settings.SegmentLabels;
   Preview.SegmentLabelDecimals := Settings.SegmentLabelDecimals;
   Preview.SegmentLabelPosition := Settings.SegmentLabelPosition;

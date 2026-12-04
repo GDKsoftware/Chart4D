@@ -100,11 +100,10 @@ const
   DefaultHitTargetRadius = 12;
 
   /// <summary>
-  /// The clear space, in pixels at the reference scale, between the box of a value label
-  /// and the point on the mark it labels. Shared by every value-label placement rule
-  /// (see SPEC.md 4.12).
+  /// The room of a value label candidate that may take its first direction whatever the
+  /// size of its box.
   /// </summary>
-  ValueLabelGapAtReferenceScale = 4;
+  UnlimitedLabelRoom = MaxSingle;
 
   /// <summary>
   /// The clear space, in pixels at the reference scale, between the two rows of a
@@ -204,11 +203,14 @@ type
   /// axes, the raw data value it labels, used both for its formatted text and for
   /// <c>Extremes</c> selection, and the colour of that mark, which its text takes when
   /// <c>ValueLabelColor</c> is <c>Series</c>.
+  /// <c>Room</c> is how far from the point the box may reach in its first direction, the
+  /// length of a bar it sits inside; a box that reaches further takes the next direction.
   /// </summary>
   TValueLabelCandidate = record
     MarkPoint: TPointF;
     Directions: TArray<TPointF>;
     Value: Double;
+    Room: Single;
     Color: TAlphaColor;
   end;
 
@@ -350,6 +352,7 @@ type
     FBorderWidth: Single;
     FClampBounds: TRectF;
     FSpacing: Single;
+    FDistance: Single;
     FPlacedBoxes: TArray<TRectF>;
 
     function BoxPadding: Single;
@@ -382,11 +385,11 @@ type
     /// <summary>
     /// Creates a placer like the one above that also draws a border of
     /// <c>BorderWidth</c> pixels in <c>BorderColor</c> inside every label box. A width of 0
-    /// draws no border.
+    /// draws no border. A label beside a point keeps <c>Distance</c> pixels from it.
     /// </summary>
     constructor Create(const Canvas: IChartCanvas; const Style: TChartStyle; const ClampBounds: TRectF;
                        const BorderColor: TAlphaColor; const BorderWidth: Single;
-                       const Spacing: Single = 0); overload;
+                       const Spacing: Single = 0; const Distance: Single = 0); overload;
 
     /// <summary>Draws a label, clamped into bounds, whatever is already there.</summary>
     procedure Draw(const AnchorPoint: TPointF; const LabelText: string;
@@ -408,9 +411,9 @@ type
                             const TextStyle: TChartTextStyle; const AlignH: TTextAlignH): Boolean;
 
     /// <summary>
-    /// Draws a label beside <c>MarkPoint</c>, its box a small gap away from the point, in
-    /// the first of <c>Directions</c> where clamping the box into bounds does not move it
-    /// back towards the point; a shift across the direction is allowed. When every
+    /// Draws a label beside <c>MarkPoint</c>, its box the placer's distance away from the
+    /// point, in the first of <c>Directions</c> where clamping the box into bounds does not
+    /// move it back towards the point; a shift across the direction is allowed. When every
     /// direction would move back, the one that moves back least is used. The label is
     /// dropped when its box would overlap one this placer has already drawn.
     /// </summary>
@@ -430,6 +433,12 @@ type
     /// </summary>
     function BesideBox(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
                        const LabelText: string; const TextStyle: TChartTextStyle): TRectF;
+
+    /// <summary>
+    /// How far from its point the far edge of a label beside the point reaches in
+    /// <c>Direction</c>: the distance plus the size of its box along that direction.
+    /// </summary>
+    function BesideReach(const Direction: TPointF; const LabelText: string; const TextStyle: TChartTextStyle): Single;
 
     /// <summary>
     /// Draws a label centred in <c>Box</c>, a box <c>BesideBox</c> returned for the same
@@ -885,11 +894,18 @@ type
     /// </summary>
     function AwayAlongValueAxis(const FromPixel, ToPixel: Single): TPointF;
     /// <summary>
-    /// The label candidate of a bar-shaped mark: just past its far end, or just inside it
-    /// when there is no room past it.
+    /// The label candidate of a bar-shaped mark that runs from <c>StartPixel</c> to
+    /// <c>ValuePixel</c>, placed at its far end the way <c>BarValueLabelPosition</c> says.
+    /// "Past the end" points away from <c>BaselinePixel</c>.
     /// </summary>
-    function BarLabelCandidate(const CategoryPixel, ValuePixel, BaselinePixel: Single;
+    function BarLabelCandidate(const CategoryPixel, ValuePixel, StartPixel, BaselinePixel: Single;
                                const Value: Double; const Color: TAlphaColor): TValueLabelCandidate;
+    /// <summary>
+    /// The directions a bar label may take for <c>BarValueLabelPosition</c>: past the end and
+    /// then inside it for <c>Auto</c>, the other way round for <c>Inside</c>, and past the end
+    /// only for <c>Outside</c>.
+    /// </summary>
+    function BarLabelDirections(const PastTheEnd: TPointF): TArray<TPointF>;
     /// <summary>Whether <c>Neighbour</c> lies on the across-the-series side of <c>Point</c>.</summary>
     function IsAcross(const Neighbour, Point: TPointF): Boolean;
     /// <summary>
@@ -1296,7 +1312,10 @@ type
     procedure DrawClearValueLabels(const Placer: TChartLabelPlacer; const Candidates: TArray<TValueLabelCandidate>);
     procedure DrawMovedValueLabels(const Placer: TChartLabelPlacer; const Candidates: TArray<TValueLabelCandidate>);
     function EffectiveValueLabelOverlap: TValueLabelOverlap;
+    function FittingDirections(const Placer: TChartLabelPlacer; const Candidate: TValueLabelCandidate;
+                               const LabelText: string; const TextStyle: TChartTextStyle): TArray<TPointF>;
     function ValueLabelSpacing: Single;
+    function ValueLabelDistance: Single;
     function ValueLabelText(const Value: Double): string;
     function ValueLabelTextStyle(const Candidate: TValueLabelCandidate): TChartTextStyle;
     function ReadableMarkColor(const MarkColor: TAlphaColor): TAlphaColor;
@@ -1624,7 +1643,7 @@ end;
 
 constructor TChartLabelPlacer.Create(const Canvas: IChartCanvas; const Style: TChartStyle;
                                      const ClampBounds: TRectF; const BorderColor: TAlphaColor;
-                                     const BorderWidth: Single; const Spacing: Single);
+                                     const BorderWidth: Single; const Spacing, Distance: Single);
 begin
   inherited Create;
   FCanvas := Canvas;
@@ -1634,6 +1653,7 @@ begin
   FBorderWidth := BorderWidth;
   FClampBounds := ClampBounds;
   FSpacing := Spacing;
+  FDistance := Distance;
 end;
 
 procedure TChartLabelPlacer.Draw(const AnchorPoint: TPointF; const LabelText: string;
@@ -1681,6 +1701,16 @@ begin
   Result := BackgroundBounds(Center, TextSize, TTextAlignH.Center);
   const Shift = ClampShift(Result);
   Result.Offset(Shift.X, Shift.Y);
+end;
+
+function TChartLabelPlacer.BesideReach(const Direction: TPointF; const LabelText: string;
+                                       const TextStyle: TChartTextStyle): Single;
+begin
+  const TextSize = FCanvas.MeasureText(LabelText, TextStyle);
+  const BoxWidth = TextSize.Width + 2 * BoxPadding;
+  const BoxHeight = TextSize.Height + 2 * BoxPadding;
+
+  Result := FDistance + Abs(Direction.X) * BoxWidth + Abs(Direction.Y) * BoxHeight;
 end;
 
 procedure TChartLabelPlacer.DrawInBox(const Box: TRectF; const LabelText: string; const TextStyle: TChartTextStyle);
@@ -1763,14 +1793,13 @@ begin
                           Origin.X + TextSize.Width + Padding, Origin.Y + TextSize.Height + Padding);
 end;
 
-// The center of a box whose near edge lies the value-label gap from MarkPoint, in
+// The center of a box whose near edge lies the placer's distance from MarkPoint, in
 // Direction. A direction along one axis moves the box by half its size on that axis.
 function TChartLabelPlacer.BesideCenter(const MarkPoint, Direction: TPointF; const TextSize: TSizeF): TPointF;
 begin
-  const Gap = ValueLabelGapAtReferenceScale * FScaleFactor;
   const HalfWidth = TextSize.Width / 2 + BoxPadding;
   const HalfHeight = TextSize.Height / 2 + BoxPadding;
-  const Distance = Gap + Abs(Direction.X) * HalfWidth + Abs(Direction.Y) * HalfHeight;
+  const Distance = FDistance + Abs(Direction.X) * HalfWidth + Abs(Direction.Y) * HalfHeight;
 
   Result := TPointF.Create(MarkPoint.X + Direction.X * Distance, MarkPoint.Y + Direction.Y * Distance);
 end;
@@ -2928,7 +2957,7 @@ begin
     Result := FGeometry.OffsetAlongValueAxis(TPointF.Zero, AwaySign);
 end;
 
-function TChartSeriesRenderer.BarLabelCandidate(const CategoryPixel, ValuePixel, BaselinePixel: Single;
+function TChartSeriesRenderer.BarLabelCandidate(const CategoryPixel, ValuePixel, StartPixel, BaselinePixel: Single;
                                                 const Value: Double; const Color: TAlphaColor): TValueLabelCandidate;
 begin
   if FGeometry.IsHorizontal then
@@ -2937,9 +2966,27 @@ begin
     Result.MarkPoint := TPointF.Create(CategoryPixel, ValuePixel);
 
   const PastTheEnd = AwayAlongValueAxis(BaselinePixel, ValuePixel);
-  Result.Directions := [PastTheEnd, -PastTheEnd];
+  Result.Directions := BarLabelDirections(PastTheEnd);
   Result.Value := Value;
   Result.Color := Color;
+
+  const IsInside = (FPlot.BarValueLabelPosition = TBarValueLabelPosition.Inside);
+  if IsInside then
+    Result.Room := Abs(ValuePixel - StartPixel)
+  else
+    Result.Room := UnlimitedLabelRoom;
+end;
+
+function TChartSeriesRenderer.BarLabelDirections(const PastTheEnd: TPointF): TArray<TPointF>;
+begin
+  case FPlot.BarValueLabelPosition of
+    TBarValueLabelPosition.Auto    : Result := [PastTheEnd, -PastTheEnd];
+    TBarValueLabelPosition.Inside  : Result := [-PastTheEnd, PastTheEnd];
+    TBarValueLabelPosition.Outside : Result := [PastTheEnd];
+  else
+    raise ENotSupportedException.CreateFmt('Unsupported bar value label position: %d',
+                                           [Ord(FPlot.BarValueLabelPosition)]);
+  end;
 end;
 
 function TChartSeriesRenderer.IsAcross(const Neighbour, Point: TPointF): Boolean;
@@ -2961,6 +3008,7 @@ begin
   begin
     Result[Index].MarkPoint := Points[Index];
     Result[Index].Value := Values[Index];
+    Result[Index].Room := UnlimitedLabelRoom;
     Result[Index].Color := Color;
 
     const IsFirstEnd = HasLineEnds and (Index = 0);
@@ -2997,11 +3045,13 @@ begin
     StartGroup[Index].MarkPoint := FGeometry.CategoryValuePoint(CategoryPixel, StartValue);
     StartGroup[Index].Directions := [AwayAlongValueAxis(EndPixel, StartPixel)];
     StartGroup[Index].Value := StartValue;
+    StartGroup[Index].Room := UnlimitedLabelRoom;
     StartGroup[Index].Color := StartColor;
 
     EndGroup[Index].MarkPoint := FGeometry.CategoryValuePoint(CategoryPixel, EndValue);
     EndGroup[Index].Directions := [AwayAlongValueAxis(StartPixel, EndPixel)];
     EndGroup[Index].Value := EndValue;
+    EndGroup[Index].Room := UnlimitedLabelRoom;
     EndGroup[Index].Color := EndColor;
   end;
 
@@ -3058,7 +3108,7 @@ begin
   for var Index := 0 to High(BarSeries.Values) do
   begin
     const ValuePixel = FGeometry.MapValue(BarSeries.Values[Index]);
-    Group[Index] := BarLabelCandidate(FGeometry.CategoryCenter(Index), ValuePixel, BaselinePixel,
+    Group[Index] := BarLabelCandidate(FGeometry.CategoryCenter(Index), ValuePixel, BaselinePixel, BaselinePixel,
                                       BarSeries.Values[Index], Color);
   end;
 
@@ -3352,7 +3402,7 @@ begin
     begin
       const CategoryPixel = FGeometry.CategoryCenter(CategoryIndex) + Offset;
       const ValuePixel = FGeometry.MapValue(GroupedSeries.Values[CategoryIndex]);
-      Group[CategoryIndex] := BarLabelCandidate(CategoryPixel, ValuePixel, BaselinePixel,
+      Group[CategoryIndex] := BarLabelCandidate(CategoryPixel, ValuePixel, BaselinePixel, BaselinePixel,
                                                 GroupedSeries.Values[CategoryIndex], Color);
     end;
     Result[SeriesIndex] := Group;
@@ -3575,21 +3625,26 @@ begin
       const RawValue = FPlot.Series[SeriesIndex].Values[CategoryIndex];
       const Segment = SegmentValue(RawValue, Total);
 
+      var SegmentStart: Double;
       var SegmentEnd: Double;
       if Segment >= 0 then
       begin
+        SegmentStart := PositiveRunning;
         PositiveRunning := PositiveRunning + Segment;
         SegmentEnd := PositiveRunning;
       end
       else
       begin
+        SegmentStart := NegativeRunning;
         NegativeRunning := NegativeRunning + Segment;
         SegmentEnd := NegativeRunning;
       end;
 
+      const EndPixel = FGeometry.MapValue(SegmentEnd);
+      const StartPixel = FGeometry.MapValue(SegmentStart);
       const Color = FPlot.SeriesColor(SeriesIndex);
-      Result[SeriesIndex][CategoryIndex] := BarLabelCandidate(CategoryPixel, FGeometry.MapValue(SegmentEnd),
-                                                              BaselinePixel, RawValue, Color);
+      Result[SeriesIndex][CategoryIndex] := BarLabelCandidate(CategoryPixel, EndPixel, StartPixel, BaselinePixel,
+                                                              RawValue, Color);
     end;
   end;
 end;
@@ -4841,7 +4896,7 @@ begin
 
   const HasLabels = (WidestLabel > 0);
   if HasLabels then
-    Result := WidestLabel + (2 * LabelBoxPaddingAtReferenceScale + ValueLabelGapAtReferenceScale) * FStyle.ScaleFactor;
+    Result := WidestLabel + (2 * LabelBoxPaddingAtReferenceScale + FPlot.ValueLabelDistance) * FStyle.ScaleFactor;
 end;
 
 function TChartRenderJob.LeftEdgeAxisVisible(const IsHorizontal: Boolean): Boolean;
@@ -5265,7 +5320,7 @@ begin
   const Candidates = SelectedValueLabelCandidates;
   const Placer = TChartLabelPlacer.Create(FCanvas, FStyle, ValueLabelClampBounds,
                                          FStyle.ValueLabelBorderColor, FStyle.ValueLabelBorderWidth,
-                                         ValueLabelSpacing);
+                                         ValueLabelSpacing, ValueLabelDistance);
   try
     const Overlap = EffectiveValueLabelOverlap;
     case Overlap of
@@ -5357,8 +5412,10 @@ procedure TChartRenderJob.DrawEveryValueLabel(const Placer: TChartLabelPlacer;
 begin
   for var Candidate in Candidates do
   begin
-    Placer.DrawBeside(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
-                      ValueLabelTextStyle(Candidate));
+    const LabelText = ValueLabelText(Candidate.Value);
+    const TextStyle = ValueLabelTextStyle(Candidate);
+    const Directions = FittingDirections(Placer, Candidate, LabelText, TextStyle);
+    Placer.DrawBeside(Candidate.MarkPoint, Directions, LabelText, TextStyle);
   end;
 end;
 
@@ -5367,8 +5424,10 @@ procedure TChartRenderJob.DrawClearValueLabels(const Placer: TChartLabelPlacer;
 begin
   for var Candidate in Candidates do
   begin
-    Placer.DrawBesideIfClear(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
-                             ValueLabelTextStyle(Candidate));
+    const LabelText = ValueLabelText(Candidate.Value);
+    const TextStyle = ValueLabelTextStyle(Candidate);
+    const Directions = FittingDirections(Placer, Candidate, LabelText, TextStyle);
+    Placer.DrawBesideIfClear(Candidate.MarkPoint, Directions, LabelText, TextStyle);
   end;
 end;
 
@@ -5384,9 +5443,11 @@ begin
   for var Index := 0 to High(Candidates) do
   begin
     const Candidate = Candidates[Index];
+    const LabelText = ValueLabelText(Candidate.Value);
+    const TextStyle = ValueLabelTextStyle(Candidate);
+    const Directions = FittingDirections(Placer, Candidate, LabelText, TextStyle);
     Labels[Index].MarkPoint := Candidate.MarkPoint;
-    Labels[Index].Box := Placer.BesideBox(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
-                                          AxisTextStyle);
+    Labels[Index].Box := Placer.BesideBox(Candidate.MarkPoint, Directions, LabelText, TextStyle);
   end;
 
   const IsHorizontal = (FPlot.Orientation = TChartOrientation.Horizontal);
@@ -5402,9 +5463,33 @@ begin
   end;
 end;
 
+/// <summary>
+/// The directions the label of <c>Candidate</c> may take: all of them, or all but the first
+/// when its box would reach further than the candidate's room, which leaves a label that
+/// does not fit inside its bar past the end of it.
+/// </summary>
+function TChartRenderJob.FittingDirections(const Placer: TChartLabelPlacer; const Candidate: TValueLabelCandidate;
+                                           const LabelText: string; const TextStyle: TChartTextStyle): TArray<TPointF>;
+begin
+  Result := Candidate.Directions;
+  const HasOtherDirections = (Length(Result) > 1);
+  if not HasOtherDirections then
+    Exit;
+
+  const Reach = Placer.BesideReach(Result[0], LabelText, TextStyle);
+  const FitsFirstDirection = (Reach <= Candidate.Room);
+  if not FitsFirstDirection then
+    Result := Copy(Result, 1, Length(Result) - 1);
+end;
+
 function TChartRenderJob.ValueLabelSpacing: Single;
 begin
   Result := FPlot.ValueLabelSpacing * FStyle.ScaleFactor;
+end;
+
+function TChartRenderJob.ValueLabelDistance: Single;
+begin
+  Result := FPlot.ValueLabelDistance * FStyle.ScaleFactor;
 end;
 
 function TChartRenderJob.ValueLabelText(const Value: Double): string;

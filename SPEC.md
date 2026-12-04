@@ -227,6 +227,7 @@ const
   DefaultExportWidth  = 640;
   DefaultExportHeight = 450;
   AutomaticDecimals   = -1; // TAxisOptions.Decimals default; see 4.27
+  DefaultValueLabelDistance = 4; // TChartPlot.ValueLabelDistance default; see 4.12
 ```
 
 The `resourcestring` entries for the capabilities in 4.12 to 4.25:
@@ -573,6 +574,8 @@ type
     property ValueLabelOverlap: TValueLabelOverlap ...; // default Hide; see 4.12
     property ValueLabelSpacing: Integer ...;           // default 0; see 4.12
     property ValueLabelColor: TValueLabelColor ...;    // default Text; see 4.12
+    property ValueLabelDistance: Integer ...;          // default DefaultValueLabelDistance (4); see 4.12
+    property BarValueLabelPosition: TBarValueLabelPosition ...; // default Auto; see 4.12
     property SegmentLabels: TSegmentLabelMode ...;     // default CategoryAndPercentage; see 4.29
     property SegmentLabelDecimals: Integer ...;        // default AutomaticDecimals; see 4.29
     property SegmentLabelPosition: TSegmentLabelPosition ...; // default Inside; see 4.29
@@ -830,6 +833,8 @@ type
     property ValueLabelOverlap: TValueLabelOverlap default TValueLabelOverlap.Hide;
     property ValueLabelSpacing: Integer default 0;
     property ValueLabelColor: TValueLabelColor default TValueLabelColor.Text;
+    property ValueLabelDistance: Integer default DefaultValueLabelDistance;
+    property BarValueLabelPosition: TBarValueLabelPosition default TBarValueLabelPosition.Auto;
     property HighlightedSeriesIndex: Integer default NoHighlightedSeries;
     property DonutCenterText: string;
     property ShowTooltips: Boolean default True;
@@ -1078,6 +1083,7 @@ type
   TValueLabelMode = (None, All, FirstAndLast, Extremes);
   TValueLabelOverlap = (None, Hide, Move);
   TValueLabelColor = (Text, Series);
+  TBarValueLabelPosition = (Auto, Inside, Outside);
 {$SCOPEDENUMS OFF}
 ```
 
@@ -1114,11 +1120,14 @@ grouping exists only to decide which points are candidates; it does not read or 
 as `TAxisScale.FormatValue(Value, YAxis.UseThousandSeparator, YAxis.Decimals) +
 YAxis.LabelSuffix` (the suffix always appended, unlike axis break labels, since each value
 label stands alone; `YAxis.Decimals` per 4.27). A label's box sits beside the point it
-labels, never on it: its near edge lies 4 px from the point, in a direction along one of
-the axes. Each candidate lists its directions in order of preference. The first direction
-wins whose box, clamped into the value label bounds (below), is not moved back towards the
-point; a shift across the direction keeps the box beside the point and is allowed. When
-every direction would move back, the one that moves back least is used.
+labels, never on it: its near edge lies `ValueLabelDistance` px from the point, in a
+direction along one of the axes. `TChartPlot` carries `property ValueLabelDistance:
+Integer`, default `DefaultValueLabelDistance` (4, in `Chart4D.Consts`), in pixels at the
+reference scale; the name follows DevExpress' `LineLength`, TeeChart's `ArrowLength` and
+Chart.js' `offset`. Each candidate lists its directions in order of preference. The first
+direction wins whose box, clamped into the value label bounds (below), is not moved back
+towards the point; a shift across the direction keeps the box beside the point and is
+allowed. When every direction would move back, the one that moves back least is used.
 
 - `Line`, `Area`: across the series (up when `Vertical`, right when `Horizontal`), then the
   opposite side. A valley, a point whose two neighbours both lie across the series from it,
@@ -1126,12 +1135,21 @@ every direction would move back, the one that moves back least is used.
   before the line and the last point after it (left and right when `Vertical`, above and
   below when `Horizontal`), so neither label covers an end of the line.
 - `Scatter`/bubble, `DotPlot`: across the series, then the opposite side.
-- `Bar`, `GroupedBar`, `Histogram`, and each `StackedBar` segment: past the value edge
+- `Bar`, `GroupedBar`, `Histogram`, and each `StackedBar` segment: at the value edge
   opposite the baseline (the bar/segment top when `Vertical`, its right edge when
-  `Horizontal`), away from the baseline pixel (`FValueMapper.Map(0)`) along the value
-  axis; just inside that edge when there is no room past it. `StackedBar` uses the
-  segment's own `RawValue` (matching `Info.Value` for that segment's hit target), not the
-  cumulative total.
+  `Horizontal`), with "past" meaning away from the baseline pixel (`FValueMapper.Map(0)`)
+  along the value axis. `TChartPlot` carries `property BarValueLabelPosition:
+  TBarValueLabelPosition`, default `Auto`, modelled on `SegmentLabelPosition` (4.29):
+  - `Auto`: past that edge; just inside it when there is no room past it.
+  - `Inside`: just inside that edge, `ValueLabelDistance` px from it; past it when the box
+    plus that distance is longer, along the value axis, than the bar or, for `StackedBar`,
+    than the segment itself. Only the length along the value axis counts: a label wider
+    than a thin bar still sits inside its end.
+  - `Outside`: past that edge only. Without room past it the box is clamped into the value
+    label bounds like any other, which can push it back over the end of the bar.
+
+  `StackedBar` uses the segment's own `RawValue` (matching `Info.Value` for that segment's
+  hit target), not the cumulative total.
 - `Dumbbell`, `Range`: one label per end, on the side away from the other end along the
   value axis (i.e. the "Start" label sits further from "End", and vice versa).
 - `Arrow`: one label at the end (arrowhead) point only, beyond the arrowhead along the
@@ -1139,9 +1157,9 @@ every direction would move back, the one that moves back least is used.
 
 **Room at the ends of a line.** With `ValueLabels <> None`, a `Vertical` `Line` or `Area`
 chart pulls its data area in from the plot frame by the room its first and last labels
-need: the widest first (or last) label of any series, plus its box padding and the 4 px
-gap. On the right, the room already kept for half of the last X axis label counts towards
-it. Gridlines, the baseline and the value axis labels keep to the frame; only the marks and
+need: the widest first (or last) label of any series, plus its box padding and
+`ValueLabelDistance`. On the right, the room already kept for half of the last X axis label
+counts towards it. Gridlines, the baseline and the value axis labels keep to the frame; only the marks and
 the X axis positions move.
 
 Every label is drawn with the same background rectangle and 3 px padding as a
@@ -2570,6 +2588,13 @@ read from the `BDS` environment variable, defaulting to
   to 1 of `MinimumTextContrast`, while the blue one keeps its exact color; a
   `ValueLabelMinimumContrast` of 4.5 darkens it to 4.5 to 1 even with `MinimumTextContrast`
   at 0, and a `ValueLabelMinimumContrast` of 0 draws the exact orange.
+- `Chart4D.ValueLabelPlacement.Tests.pas`: `ValueLabelDistance` and `BarValueLabelPosition`
+  (4.12). The default distance keeps a label 4 px past a bar end in both orientations, and
+  a set distance is scaled and moves line labels as well; `Inside` and `Outside` put a bar
+  label inside or past the end of a bar, grouped bar, stacked segment and histogram bin in
+  both orientations, `Inside` falls back past the end of a bar too short to hold it, `Auto`
+  puts it past the end or inside without room there, and every stacked segment keeps its
+  `Inside` label.
 
 - `Chart4D.CategoryLabels.Tests.pas`: the category axis label layout of 4.28, against a
   `TRecordingCanvas` with labels of a known measured width so the expected row of each one

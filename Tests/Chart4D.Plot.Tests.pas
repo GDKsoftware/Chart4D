@@ -172,6 +172,12 @@ type
     procedure ValueLabelColor_Default_IsText;
 
     [Test]
+    procedure ValueLabelDistance_Default_IsFour;
+
+    [Test]
+    procedure BarValueLabelPosition_Default_IsAuto;
+
+    [Test]
     procedure LegendLabels_Default_IsName;
 
     [Test]
@@ -221,6 +227,12 @@ type
 
     [Test]
     procedure SetValueLabelColor_Called_FiresOnChanged;
+
+    [Test]
+    procedure SetValueLabelDistance_Called_FiresOnChanged;
+
+    [Test]
+    procedure SetBarValueLabelPosition_Called_FiresOnChanged;
 
     [Test]
     procedure SetDonutCenterText_Called_FiresOnChanged;
@@ -672,6 +684,18 @@ begin
     'Value labels must keep the text colour until a caller asks for the series colour');
 end;
 
+procedure TChartPlotLifecycleTests.ValueLabelDistance_Default_IsFour;
+begin
+  Assert.AreEqual(4, FPlot.ValueLabelDistance,
+    'Value labels must keep their place beside their points until a caller moves them');
+end;
+
+procedure TChartPlotLifecycleTests.BarValueLabelPosition_Default_IsAuto;
+begin
+  Assert.AreEqual<TBarValueLabelPosition>(TBarValueLabelPosition.Auto, FPlot.BarValueLabelPosition,
+    'Bar labels must keep their place past the bar end until a caller asks otherwise');
+end;
+
 procedure TChartPlotLifecycleTests.LegendLabels_Default_IsName;
 begin
   Assert.AreEqual<TLegendLabelMode>(TLegendLabelMode.Name, FPlot.LegendLabels,
@@ -771,6 +795,20 @@ end;
 procedure TChartPlotOnChangedTests.SetValueLabelColor_Called_FiresOnChanged;
 begin
   FPlot.ValueLabelColor := TValueLabelColor.Series;
+
+  Assert.AreEqual(1, FChangedCount);
+end;
+
+procedure TChartPlotOnChangedTests.SetValueLabelDistance_Called_FiresOnChanged;
+begin
+  FPlot.ValueLabelDistance := 12;
+
+  Assert.AreEqual(1, FChangedCount);
+end;
+
+procedure TChartPlotOnChangedTests.SetBarValueLabelPosition_Called_FiresOnChanged;
+begin
+  FPlot.BarValueLabelPosition := TBarValueLabelPosition.Inside;
 
   Assert.AreEqual(1, FChangedCount);
 end;
