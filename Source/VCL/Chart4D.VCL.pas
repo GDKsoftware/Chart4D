@@ -76,6 +76,9 @@ type
                            const StrokeWidth: Single);
     /// <summary>See <see cref="IChartCanvas.FillPolygon"/>.</summary>
     procedure FillPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor);
+    /// <summary>See <see cref="IChartCanvas.DrawPolygon"/>.</summary>
+    procedure DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                          const StrokeWidth: Single);
     /// <summary>See <see cref="IChartCanvas.FillRect"/>.</summary>
     procedure FillRect(const Bounds: TRectF; const Color: TAlphaColor);
     /// <summary>See <see cref="IChartCanvas.FillCircle"/>.</summary>
@@ -422,6 +425,23 @@ begin
     FGraphics.FillPolygon(Brush, PGPPointF(@GpPoints[0]), Length(GpPoints));
   finally
     Brush.Free;
+  end;
+end;
+
+procedure TGdiPlusChartCanvas.DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                                          const StrokeWidth: Single);
+begin
+  const HasEnoughPoints = (Length(Points) >= 3);
+  if not HasEnoughPoints then
+    Exit;
+
+  const GpPoints = ToGpPoints(Points);
+  const Pen = TGPPen.Create(TGPColor(Color), StrokeWidth);
+  try
+    Pen.SetLineJoin(LineJoinBevel);
+    FGraphics.DrawPolygon(Pen, PGPPointF(@GpPoints[0]), Length(GpPoints));
+  finally
+    Pen.Free;
   end;
 end;
 

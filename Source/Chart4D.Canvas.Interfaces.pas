@@ -61,6 +61,13 @@ type
                            const StrokeWidth: Single);
     /// <summary>Fills a closed polygon defined by its vertices.</summary>
     procedure FillPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor);
+    /// <summary>
+    /// Strokes the outline of a closed polygon defined by its vertices: the stroke is
+    /// centred on the outline and its corners are beveled, so a sharp corner never grows a
+    /// spike.
+    /// </summary>
+    procedure DrawPolygon(const Points: TArray<TPointF>; const Color: TAlphaColor;
+                          const StrokeWidth: Single);
     /// <summary>Fills an axis-aligned rectangle.</summary>
     procedure FillRect(const Bounds: TRectF; const Color: TAlphaColor);
     /// <summary>Fills a circle given its center and radius.</summary>

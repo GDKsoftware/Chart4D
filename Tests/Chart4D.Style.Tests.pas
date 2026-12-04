@@ -84,6 +84,12 @@ type
     procedure Default_LabelBackgroundColor_IsOpaqueWhite;
 
     [Test]
+    procedure Default_BorderWidths_AreZeroSoNoBorderIsDrawn;
+
+    [Test]
+    procedure Default_BorderColors_AreDarkForLabelsAndWhiteForMarks;
+
+    [Test]
     procedure Default_MinimumTextContrast_IsTheWcagMinimumForNormalText;
 
     [Test]
@@ -266,6 +272,18 @@ procedure TChartStyleDefaultTests.Default_LabelBackgroundColor_IsOpaqueWhite;
 begin
   Assert.AreEqual<TAlphaColor>(ChartLabelBackground, FStyle.LabelBackgroundColor,
     'Labels must keep the opaque white box they always had until a caller changes it');
+end;
+
+procedure TChartStyleDefaultTests.Default_BorderWidths_AreZeroSoNoBorderIsDrawn;
+begin
+  Assert.AreEqual<Single>(0, FStyle.ValueLabelBorderWidth);
+  Assert.AreEqual<Single>(0, FStyle.MarkBorderWidth);
+end;
+
+procedure TChartStyleDefaultTests.Default_BorderColors_AreDarkForLabelsAndWhiteForMarks;
+begin
+  Assert.AreEqual<TAlphaColor>(ChartTextDark, FStyle.ValueLabelBorderColor);
+  Assert.AreEqual<TAlphaColor>(ChartMarkBorder, FStyle.MarkBorderColor);
 end;
 
 procedure TChartStyleDefaultTests.Default_MinimumTextContrast_IsTheWcagMinimumForNormalText;
