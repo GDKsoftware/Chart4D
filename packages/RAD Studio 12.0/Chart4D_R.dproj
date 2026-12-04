@@ -93,6 +93,7 @@
         <DCCReference Include="..\..\Source\Chart4D.Axis.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Canvas.Interfaces.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Plot.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Borders.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Renderer.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Tooltip.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Hover.pas"/>

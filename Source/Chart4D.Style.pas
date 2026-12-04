@@ -199,6 +199,20 @@ type
     /// </summary>
     MarkBorderWidth: Single;
     /// <summary>
+    /// The color of the border the hover overlay draws around a hovered bar-shaped mark or
+    /// pie or donut wedge. Default <c>ChartTextDark</c>. Only drawn when
+    /// <c>HoverBorderWidth</c> is above 0.
+    /// </summary>
+    HoverBorderColor: TAlphaColor;
+    /// <summary>
+    /// The width, in pixels at the reference size, of the border the hover overlay draws
+    /// around a hovered bar-shaped mark or pie or donut wedge, in place of the highlight
+    /// dot and of that mark's own <c>MarkBorderWidth</c> border, along the same outline. The
+    /// fill keeps its color, and every other kind of data point keeps the dot. Default 0:
+    /// every hovered point gets the dot.
+    /// </summary>
+    HoverBorderWidth: Single;
+    /// <summary>
     /// The WCAG contrast ratio a pie or donut segment label's <c>TextColor</c> must reach
     /// against what is behind it before the label gives it up. At or above it the label
     /// keeps <c>TextColor</c>; below it the label takes whichever of <c>TextColor</c> and
@@ -328,6 +342,8 @@ begin
   Result.ValueLabelBorderWidth := 0;
   Result.MarkBorderColor := ChartMarkBorder;
   Result.MarkBorderWidth := 0;
+  Result.HoverBorderColor := ChartTextDark;
+  Result.HoverBorderWidth := 0;
   Result.MinimumTextContrast := 4.5;
   Result.ValueLabelMinimumContrast := 3;
   Result.Palette := [];

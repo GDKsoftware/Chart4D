@@ -39,6 +39,7 @@ uses
   Chart4D.ValueLabels.Tests in 'Chart4D.ValueLabels.Tests.pas',
   Chart4D.ValueLabelOverlap.Tests in 'Chart4D.ValueLabelOverlap.Tests.pas',
   Chart4D.Borders.Tests in 'Chart4D.Borders.Tests.pas',
+  Chart4D.HoverBorders.Tests in 'Chart4D.HoverBorders.Tests.pas',
   Chart4D.CategoryLabels.Tests in 'Chart4D.CategoryLabels.Tests.pas',
   Chart4D.SegmentLabels.Tests in 'Chart4D.SegmentLabels.Tests.pas',
   Chart4D.LegendLabels.Tests in 'Chart4D.LegendLabels.Tests.pas',

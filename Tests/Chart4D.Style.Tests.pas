@@ -90,6 +90,9 @@ type
     procedure Default_BorderColors_AreDarkForLabelsAndWhiteForMarks;
 
     [Test]
+    procedure Default_HoverBorder_IsOffAndDark;
+
+    [Test]
     procedure Default_MinimumTextContrast_IsTheWcagMinimumForNormalText;
 
     [Test]
@@ -284,6 +287,12 @@ procedure TChartStyleDefaultTests.Default_BorderColors_AreDarkForLabelsAndWhiteF
 begin
   Assert.AreEqual<TAlphaColor>(ChartTextDark, FStyle.ValueLabelBorderColor);
   Assert.AreEqual<TAlphaColor>(ChartMarkBorder, FStyle.MarkBorderColor);
+end;
+
+procedure TChartStyleDefaultTests.Default_HoverBorder_IsOffAndDark;
+begin
+  Assert.AreEqual<Single>(0, FStyle.HoverBorderWidth, 'a hovered bar or wedge keeps the highlight dot by default');
+  Assert.AreEqual<TAlphaColor>(ChartTextDark, FStyle.HoverBorderColor);
 end;
 
 procedure TChartStyleDefaultTests.Default_MinimumTextContrast_IsTheWcagMinimumForNormalText;
