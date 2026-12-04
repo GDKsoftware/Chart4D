@@ -546,6 +546,8 @@ type
     property LegendLabelDecimals: Integer ...;         // default AutomaticDecimals; see 4.32
     property Annotations: TArray<TChartAnnotation> read ...;
     property ValueLabels: TValueLabelMode ...;         // default None; see 4.12
+    property ValueLabelOverlap: TValueLabelOverlap ...; // default Hide; see 4.12
+    property ValueLabelSpacing: Integer ...;           // default 0; see 4.12
     property SegmentLabels: TSegmentLabelMode ...;     // default CategoryAndPercentage; see 4.29
     property SegmentLabelDecimals: Integer ...;        // default AutomaticDecimals; see 4.29
     property SegmentLabelPosition: TSegmentLabelPosition ...; // default Inside; see 4.29
@@ -800,6 +802,8 @@ type
     property LegendReversed: Boolean default False;
     property LegendForSingleItem: Boolean default False;
     property ValueLabels: TValueLabelMode default TValueLabelMode.None;
+    property ValueLabelOverlap: TValueLabelOverlap default TValueLabelOverlap.Hide;
+    property ValueLabelSpacing: Integer default 0;
     property HighlightedSeriesIndex: Integer default NoHighlightedSeries;
     property DonutCenterText: string;
     property ShowTooltips: Boolean default True;
@@ -1024,6 +1028,7 @@ In `Chart4D.Types.pas`:
 {$SCOPEDENUMS ON}
 type
   TValueLabelMode = (None, All, FirstAndLast, Extremes);
+  TValueLabelOverlap = (None, Hide, Move);
 {$SCOPEDENUMS OFF}
 ```
 
@@ -1096,20 +1101,47 @@ default, 4.29), text in `AxisFontSize`/`TextColor`. A fully transparent
 `LabelBackgroundColor` draws no rectangle, but the rectangle still counts for the overlap
 rule below.
 
-**Deterministic overlap avoidance.** Candidates across every group are generated in a
-single fixed order: outer loop over series index as stored in `Plot.Series` (or, for
+**Deterministic overlap avoidance.** `TChartPlot` carries `property ValueLabelOverlap:
+TValueLabelOverlap`, default `Hide`, and `property ValueLabelSpacing: Integer`, default 0:
+the smallest gap, in pixels at the reference scale (scaled by `ScaleFactor`), that `Hide`
+and `Move` keep between two value label boxes. Two boxes collide when one, grown by the
+spacing on every side, intersects the other (`TRectF.IntersectsWith`, so at spacing 0 boxes
+may touch). The names follow DevExpress' `ResolveOverlappingMode` (`None`,
+`HideOverlapped`, `JustifyAroundPoint`) and `ResolveOverlappingIndent`. Candidates across
+every group are generated in a single fixed order: outer loop over series index as stored in `Plot.Series` (or, for
 `Dumbbell`/`Range`, "Start" group before "End" group), inner loop over category/point
 index, exactly the order `DrawSeries` already iterates in. For each candidate in that
-order: compute its background rectangle at the placement above; clamp it into the value
-label bounds defined below; if the clamped rectangle intersects
-(`TRectF.IntersectsWith`) the rectangle of any label already drawn earlier in this pass,
-skip this candidate entirely (it is not drawn, and not shifted further); otherwise draw it
-and add its clamped rectangle to the "already drawn" list for the rest of the pass. This is
-a first-come-first-served rule over a fixed order, so it needs no randomization or
-iteration and always yields the same result for the same input; it is also exactly the rule
-`Pie`/`Donut` reuse for segment labels (4.23), over the segments largest first. It only considers other
-value labels drawn in the same pass, not pre-existing manual annotations, which are drawn
-afterward and are the caller's own responsibility to place.
+order: compute its background rectangle at the placement above and clamp it into the value
+label bounds defined below. Then, per `ValueLabelOverlap`:
+
+- `Hide`: if the clamped rectangle collides with the rectangle of any label already drawn
+  earlier in this pass, skip this candidate entirely (it is not drawn, and not shifted
+  further); otherwise draw it and add its clamped rectangle to the "already drawn" list for
+  the rest of the pass. This is a first-come-first-served rule over a fixed order, so it
+  needs no randomization or iteration and always yields the same result for the same
+  input; it is also exactly the rule `Pie`/`Donut` reuse for segment labels (4.23), over
+  the segments largest first.
+- `None`: draw every candidate at its clamped rectangle, overlaps and all.
+- `Move`: compute every clamped rectangle first, then push colliding ones apart along the
+  value axis (vertically when `Vertical`, horizontally when `Horizontal`); the other axis
+  is left alone. Every label starts in a cluster of its own. While two labels of different
+  clusters collide, their clusters are joined and stacked as one column between the ends
+  of the value label bounds on the value axis, the way outside pie labels are (4.23,
+  `TLabelColumn`): in the order of where the labels want to be, each label stays where it
+  wants to be unless it comes closer than the spacing to its neighbour, in which case the
+  neighbours are pushed apart just far enough. When a column is longer than the bounds,
+  labels are left out latest in the fixed order first, the same labels `Hide` leaves out
+  first. Labels that collide with nothing stay exactly where `Hide` draws them. Each round
+  joins two clusters, so the result is reached in at most one round per label and is the
+  same for the same input. On a kind that draws bars (`Bar`, `GroupedBar`, `StackedBar`,
+  `Histogram`, `TChartKindTraits.DrawsBars`) `Move` acts as `Hide`: a label moved along the
+  value axis would cover the end of its bar and make the bar look shorter. DevExpress makes
+  the same exception for its `JustifyAroundPoint`.
+
+It only considers other value labels drawn in the same pass, not pre-existing manual
+annotations, which are drawn afterward and are the caller's own responsibility to place.
+`ValueLabelOverlap` and `ValueLabelSpacing` do not apply to the segment labels of `Pie` and
+`Donut`, which keep their own rules (4.23).
 
 **Value label bounds.** The margin-adjusted chart bounds used by
 `TChartLabelPlacer.ClampShift` for
@@ -1550,7 +1582,8 @@ its text color:
   overlaps the one below moves up until it clears. Only when the boxes of a column
   together are taller than `PlotBounds` are labels left out, smallest segment first, equal
   values in category order, so the larger segments keep their labels as they do inside the
-  circle (`TOutsideLabelColumn`).
+  circle (`TOutsideLabelColumn`, over the same `TLabelColumn` that value labels use for
+  `ValueLabelOverlap = Move`, 4.12).
 - **Label.** At the height the column gave it, on the label circle, or at the distance
   of its natural point from the vertical center line when it was moved above or below
   that circle. Where its box would touch the circle at that point, it moves further out
@@ -2381,6 +2414,13 @@ read from the `BDS` environment variable, defaulting to
   end when there is no room past it; and
   `YAxis.Decimals` reaches the label text (4.27); and the style's `LabelBackgroundColor`
   fills every value label box in place of the white one (4.29).
+- `Chart4D.ValueLabelOverlap.Tests.pas`: `ValueLabelOverlap` and `ValueLabelSpacing`
+  (4.12). `Hide` keeps the first of two colliding labels and leaves out a label closer
+  than the spacing; `None` draws both; `Move` pushes colliding labels apart by exactly the
+  spacing, scaled, along the value axis of a `Vertical` and a `Horizontal` chart, keeps
+  them in the order of their values, leaves out the last labels in the fixed order when a
+  column does not fit, places grouped bar labels exactly where `Hide` does, and leaves
+  labels that collide with nothing where `Hide` draws them.
 
 - `Chart4D.CategoryLabels.Tests.pas`: the category axis label layout of 4.28, against a
   `TRecordingCanvas` with labels of a known measured width so the expected row of each one

@@ -269,19 +269,53 @@ type
   end;
 
   /// <summary>
-  /// Stacks the outside labels of one side of a <c>Pie</c> or <c>Donut</c> into a column
-  /// between two heights, the way chart libraries spread pie labels: each label stays at
-  /// the height of its natural point unless that would overlap a neighbour, in which case the
-  /// neighbours are pushed apart just far enough. When the labels together are taller than
-  /// the column, the smallest segments' labels are left out first, so the larger segments
-  /// keep theirs, the same rule the labels on the segments follow.
+  /// A label in a <c>TLabelColumn</c>, along the one axis the column runs on: the position
+  /// of what it labels, which sets the order of the labels in the column, where the centre
+  /// of its box wants to be, and the size of its box. <c>Rank</c> says which labels stay
+  /// when not all of them fit, lowest first; <c>Key</c> is the caller's own index of the
+  /// label, and settles the order of two labels with the same <c>Anchor</c>.
+  /// </summary>
+  TColumnLabel = record
+    Key: Integer;
+    Rank: Integer;
+    Anchor: Single;
+    Center: Single;
+    Size: Single;
+    class function Create(const Key, Rank: Integer; const Anchor, Center, Size: Single): TColumnLabel; static;
+  end;
+
+  /// <summary>
+  /// Stacks labels into a column between two positions on one axis, in the order of their
+  /// anchors, the way chart libraries spread pie labels: each label stays where it wants to
+  /// be unless that would overlap a neighbour, or come closer to it than the gap, in which
+  /// case the neighbours are pushed apart just far enough. When the labels together are
+  /// longer than the column, the labels with the highest ranks are left out first.
+  /// </summary>
+  TLabelColumn = class
+  private
+    class function KeepWhatFits(const Labels: TArray<TColumnLabel>; const ColumnLength, Gap: Single): TArray<TColumnLabel>; static;
+    class function SortedByAnchor(const Labels: TArray<TColumnLabel>): TArray<TColumnLabel>; static;
+    class function PushedForward(const Labels: TArray<TColumnLabel>; const Start, Gap: Single): TArray<TColumnLabel>; static;
+    class function PushedBack(const Labels: TArray<TColumnLabel>; const Finish, Gap: Single): TArray<TColumnLabel>; static;
+
+  public
+    /// <summary>
+    /// Returns the labels that fit between <c>Start</c> and <c>Finish</c>, ordered by their
+    /// anchors from <c>Start</c> to <c>Finish</c>, each with a <c>Center</c> at which no two
+    /// boxes come closer than <c>Gap</c>.
+    /// </summary>
+    class function Spread(const Labels: TArray<TColumnLabel>; const Start, Finish, Gap: Single): TArray<TColumnLabel>; static;
+  end;
+
+  /// <summary>
+  /// Stacks the outside labels of one side of a <c>Pie</c> or <c>Donut</c> into a
+  /// <c>TLabelColumn</c> between two heights. When the labels together are taller than the
+  /// column, the smallest segments' labels are left out first, so the larger segments keep
+  /// theirs, the same rule the labels on the segments follow.
   /// </summary>
   TOutsideLabelColumn = class
   private
-    class function KeepWhatFits(const Labels: TArray<TOutsideLabel>; const Height: Single): TArray<TOutsideLabel>; static;
-    class function SortedByHeight(const Labels: TArray<TOutsideLabel>): TArray<TOutsideLabel>; static;
-    class function PushedDown(const Labels: TArray<TOutsideLabel>; const Top: Single): TArray<TOutsideLabel>; static;
-    class function PushedUp(const Labels: TArray<TOutsideLabel>; const Bottom: Single): TArray<TOutsideLabel>; static;
+    class function RanksBySize(const Labels: TArray<TOutsideLabel>): TArray<Integer>; static;
 
   public
     /// <summary>
@@ -310,11 +344,14 @@ type
     FScaleFactor: Single;
     FBackgroundColor: TAlphaColor;
     FClampBounds: TRectF;
+    FSpacing: Single;
     FPlacedBoxes: TArray<TRectF>;
 
     function BoxPadding: Single;
     function BackgroundBounds(const AnchorPoint: TPointF; const TextSize: TSizeF;
                               const AlignH: TTextAlignH): TRectF;
+    function BesideAnchor(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
+                          const TextSize: TSizeF): TPointF;
     function BesideCenter(const MarkPoint, Direction: TPointF; const TextSize: TSizeF): TPointF;
     class function ShiftTowardsMark(const Shift, Direction: TPointF): Single; static;
     function ClampShift(const Box: TRectF): TPointF;
@@ -324,11 +361,19 @@ type
                    const SkipWhenOverlapping: Boolean): Boolean;
   public
     /// <summary>
+    /// Whether <c>Box</c> overlaps <c>Other</c> or comes closer to it than <c>Spacing</c>
+    /// pixels. At spacing 0 two boxes may touch.
+    /// </summary>
+    class function IsTooClose(const Box, Other: TRectF; const Spacing: Single): Boolean; static;
+
+    /// <summary>
     /// Creates a placer that draws on <c>Canvas</c> at <c>Style.ScaleFactor</c>, fills
     /// label boxes with <c>Style.LabelBackgroundColor</c>, and keeps every box inside
-    /// <c>ClampBounds</c>.
+    /// <c>ClampBounds</c>. A label counts as overlapping one already drawn when the boxes
+    /// come closer than <c>Spacing</c> pixels; at the default 0 they may touch.
     /// </summary>
-    constructor Create(const Canvas: IChartCanvas; const Style: TChartStyle; const ClampBounds: TRectF);
+    constructor Create(const Canvas: IChartCanvas; const Style: TChartStyle; const ClampBounds: TRectF;
+                       const Spacing: Single = 0);
 
     /// <summary>Draws a label, clamped into bounds, whatever is already there.</summary>
     procedure Draw(const AnchorPoint: TPointF; const LabelText: string;
@@ -358,6 +403,87 @@ type
     /// </summary>
     procedure DrawBesideIfClear(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
                                 const LabelText: string; const TextStyle: TChartTextStyle);
+
+    /// <summary>
+    /// Draws a label beside <c>MarkPoint</c> the way <c>DrawBesideIfClear</c> does, whatever
+    /// is already there.
+    /// </summary>
+    procedure DrawBeside(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
+                         const LabelText: string; const TextStyle: TChartTextStyle);
+
+    /// <summary>
+    /// The box, clamped into bounds, that <c>DrawBeside</c> would draw the label in. Draws
+    /// nothing, so a caller can move the box before drawing it with <c>DrawInBox</c>.
+    /// </summary>
+    function BesideBox(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
+                       const LabelText: string; const TextStyle: TChartTextStyle): TRectF;
+
+    /// <summary>
+    /// Draws a label centred in <c>Box</c>, a box <c>BesideBox</c> returned for the same
+    /// text, possibly moved since, whatever is already there.
+    /// </summary>
+    procedure DrawInBox(const Box: TRectF; const LabelText: string; const TextStyle: TChartTextStyle);
+  end;
+
+  /// <summary>
+  /// A value label for <c>TValueLabelSpreader</c>: the point on the mark it labels, and the
+  /// box it would be drawn in when nothing were in its way.
+  /// </summary>
+  TValueLabelBox = record
+    MarkPoint: TPointF;
+    Box: TRectF;
+  end;
+
+  /// <summary>
+  /// A value label box that <c>TValueLabelSpreader</c> kept: the index of the label in the
+  /// list it was given, and where its box ends up.
+  /// </summary>
+  TSpreadLabelBox = record
+    Index: Integer;
+    Box: TRectF;
+  end;
+
+  /// <summary>
+  /// Moves value label boxes that would overlap apart along the value axis, for
+  /// <c>TValueLabelOverlap.Move</c>. Labels that collide, directly or through a neighbour,
+  /// form a cluster that is stacked as one <c>TLabelColumn</c> between the ends of the
+  /// bounds, in the order of the points they label. When a cluster does not fit, the labels
+  /// latest in the given order are left out, the same labels <c>Hide</c> leaves out first.
+  /// </summary>
+  TValueLabelSpreader = class
+  private
+    FIsHorizontal: Boolean;
+    FBounds: TRectF;
+    FSpacing: Single;
+    FLabels: TArray<TValueLabelBox>;
+    FBoxes: TArray<TRectF>;
+    FIsKept: TArray<Boolean>;
+    FClusters: TArray<Integer>;
+
+    procedure StartOneClusterPerLabel(const Labels: TArray<TValueLabelBox>);
+    function TryFindCollision(out First, Second: Integer): Boolean;
+    function KeptBoxes: TArray<TSpreadLabelBox>;
+    procedure MergeClusters(const Target, Source: Integer);
+    procedure SpreadCluster(const Cluster: Integer);
+    function AlongValueAxis(const Point: TPointF): Single;
+    function CenterAlongValueAxis(const Box: TRectF): Single;
+    function SizeAlongValueAxis(const Box: TRectF): Single;
+    function MovedAlongValueAxis(const Box: TRectF; const Center: Single): TRectF;
+
+  public
+    /// <summary>
+    /// Creates a spreader that moves boxes horizontally when <c>IsHorizontal</c> and
+    /// vertically otherwise, keeps them inside <c>Bounds</c> on that axis, and keeps at
+    /// least <c>Spacing</c> pixels between two boxes.
+    /// </summary>
+    constructor Create(const IsHorizontal: Boolean; const Bounds: TRectF; const Spacing: Single);
+
+    /// <summary>
+    /// Returns the boxes that fit, in the order given, each moved to where it no longer
+    /// overlaps another. <c>Labels</c> are in the order <c>Hide</c> would draw them, each
+    /// box already inside the bounds.
+    /// </summary>
+    function Spread(const Labels: TArray<TValueLabelBox>): TArray<TSpreadLabelBox>;
   end;
 
   /// <summary>
@@ -1124,9 +1250,14 @@ type
     procedure DrawSeries;
 
     procedure DrawValueLabels;
+    function SelectedValueLabelCandidates: TArray<TValueLabelCandidate>;
     function SelectValueLabelCandidates(const Group: TArray<TValueLabelCandidate>;
                                         const Mode: TValueLabelMode): TArray<TValueLabelCandidate>;
-    procedure DrawValueLabelCandidate(const Placer: TChartLabelPlacer; const Candidate: TValueLabelCandidate);
+    procedure DrawEveryValueLabel(const Placer: TChartLabelPlacer; const Candidates: TArray<TValueLabelCandidate>);
+    procedure DrawClearValueLabels(const Placer: TChartLabelPlacer; const Candidates: TArray<TValueLabelCandidate>);
+    procedure DrawMovedValueLabels(const Placer: TChartLabelPlacer; const Candidates: TArray<TValueLabelCandidate>);
+    function EffectiveValueLabelOverlap: TValueLabelOverlap;
+    function ValueLabelSpacing: Single;
     function ValueLabelText(const Value: Double): string;
 
     procedure DrawAnnotations;
@@ -1193,91 +1324,154 @@ begin
   Result := StartAngle + SweepAngle / 2;
 end;
 
-class function TOutsideLabelColumn.Spread(const Labels: TArray<TOutsideLabel>; const Top, Bottom: Single): TArray<TOutsideLabel>;
+class function TColumnLabel.Create(const Key, Rank: Integer; const Anchor, Center, Size: Single): TColumnLabel;
 begin
-  const Fitting = KeepWhatFits(Labels, Bottom - Top);
-  const TopToBottom = SortedByHeight(Fitting);
-  const ClearOfTheTop = PushedDown(TopToBottom, Top);
-  Result := PushedUp(ClearOfTheTop, Bottom);
+  Result.Key := Key;
+  Result.Rank := Rank;
+  Result.Anchor := Anchor;
+  Result.Center := Center;
+  Result.Size := Size;
+end;
+
+class function TLabelColumn.Spread(const Labels: TArray<TColumnLabel>; const Start, Finish, Gap: Single): TArray<TColumnLabel>;
+begin
+  const Fitting = KeepWhatFits(Labels, Finish - Start, Gap);
+  const StartToFinish = SortedByAnchor(Fitting);
+  const ClearOfTheStart = PushedForward(StartToFinish, Start, Gap);
+  Result := PushedBack(ClearOfTheStart, Finish, Gap);
 end;
 
 /// <summary>
-/// The labels whose boxes, stacked, fit in <c>Height</c>: offered largest segment first,
-/// equal values in category order, each kept when there is still room for its box.
+/// The labels whose boxes, stacked with <c>Gap</c> between them, fit in <c>ColumnLength</c>:
+/// offered lowest rank first, equal ranks in key order, each kept when there is still room
+/// for its box.
 /// </summary>
-class function TOutsideLabelColumn.KeepWhatFits(const Labels: TArray<TOutsideLabel>;
-                                                const Height: Single): TArray<TOutsideLabel>;
+class function TLabelColumn.KeepWhatFits(const Labels: TArray<TColumnLabel>;
+                                         const ColumnLength, Gap: Single): TArray<TColumnLabel>;
 begin
-  var BySize := Copy(Labels);
-  TArray.Sort<TOutsideLabel>(BySize, TComparer<TOutsideLabel>.Construct(
-    function(const Left, Right: TOutsideLabel): Integer
+  var ByRank := Copy(Labels);
+  TArray.Sort<TColumnLabel>(ByRank, TComparer<TColumnLabel>.Construct(
+    function(const Left, Right: TColumnLabel): Integer
     begin
-      Result := CompareValue(Right.Wedge.Value, Left.Wedge.Value);
+      Result := CompareValue(Left.Rank, Right.Rank);
       if Result = 0 then
-        Result := CompareValue(Left.Wedge.CategoryIndex, Right.Wedge.CategoryIndex);
+        Result := CompareValue(Left.Key, Right.Key);
     end));
 
   Result := [];
-  var UsedHeight: Single := 0;
-  for var OutsideLabel in BySize do
+  var UsedLength: Single := 0;
+  for var ColumnLabel in ByRank do
   begin
-    const HasRoom = (UsedHeight + OutsideLabel.BoxHeight <= Height);
+    const HasKeptOne = (Length(Result) > 0);
+    const NeededLength = UsedLength + IfThen(HasKeptOne, Gap, 0) + ColumnLabel.Size;
+    const HasRoom = (NeededLength <= ColumnLength);
     if not HasRoom then
       Continue;
 
-    UsedHeight := UsedHeight + OutsideLabel.BoxHeight;
+    UsedLength := NeededLength;
+    Result := Result + [ColumnLabel];
+  end;
+end;
+
+/// <summary>The labels from the start to the finish by their anchors, ties in key order.</summary>
+class function TLabelColumn.SortedByAnchor(const Labels: TArray<TColumnLabel>): TArray<TColumnLabel>;
+begin
+  Result := Copy(Labels);
+  TArray.Sort<TColumnLabel>(Result, TComparer<TColumnLabel>.Construct(
+    function(const Left, Right: TColumnLabel): Integer
+    begin
+      Result := CompareValue(Left.Anchor, Right.Anchor);
+      if Result = 0 then
+        Result := CompareValue(Left.Key, Right.Key);
+    end));
+end;
+
+/// <summary>
+/// Walks the column from the start and moves every label that comes closer than
+/// <c>Gap</c> to the one before it, or sticks out before <c>Start</c>, forward until it
+/// just clears.
+/// </summary>
+class function TLabelColumn.PushedForward(const Labels: TArray<TColumnLabel>;
+                                          const Start, Gap: Single): TArray<TColumnLabel>;
+begin
+  Result := Copy(Labels);
+
+  var PreviousEnd := Start - Gap;
+  for var Index := 0 to High(Result) do
+  begin
+    const HalfBox = Result[Index].Size / 2;
+    Result[Index].Center := Max(Result[Index].Center, PreviousEnd + Gap + HalfBox);
+    PreviousEnd := Result[Index].Center + HalfBox;
+  end;
+end;
+
+/// <summary>
+/// Walks the column from the finish back and moves every label that comes closer than
+/// <c>Gap</c> to the one after it, or sticks out past <c>Finish</c>, back until it just
+/// clears. After <c>PushedForward</c>, and with labels that fit the column, this never
+/// pushes a label back before the start.
+/// </summary>
+class function TLabelColumn.PushedBack(const Labels: TArray<TColumnLabel>;
+                                       const Finish, Gap: Single): TArray<TColumnLabel>;
+begin
+  Result := Copy(Labels);
+
+  var NextStart := Finish + Gap;
+  for var Index := High(Result) downto 0 do
+  begin
+    const HalfBox = Result[Index].Size / 2;
+    Result[Index].Center := Min(Result[Index].Center, NextStart - Gap - HalfBox);
+    NextStart := Result[Index].Center - HalfBox;
+  end;
+end;
+
+class function TOutsideLabelColumn.Spread(const Labels: TArray<TOutsideLabel>; const Top, Bottom: Single): TArray<TOutsideLabel>;
+begin
+  const Ranks = RanksBySize(Labels);
+
+  var ColumnLabels: TArray<TColumnLabel>;
+  SetLength(ColumnLabels, Length(Labels));
+  for var Index := 0 to High(Labels) do
+  begin
+    const OutsideLabel = Labels[Index];
+    ColumnLabels[Index] := TColumnLabel.Create(Index, Ranks[Index], OutsideLabel.LabelY, OutsideLabel.LabelY,
+                                               OutsideLabel.BoxHeight);
+  end;
+
+  Result := [];
+  for var ColumnLabel in TLabelColumn.Spread(ColumnLabels, Top, Bottom, 0) do
+  begin
+    var OutsideLabel := Labels[ColumnLabel.Key];
+    OutsideLabel.LabelY := ColumnLabel.Center;
     Result := Result + [OutsideLabel];
   end;
 end;
 
-/// <summary>The labels from top to bottom by their wanted height, ties in category order.</summary>
-class function TOutsideLabelColumn.SortedByHeight(const Labels: TArray<TOutsideLabel>): TArray<TOutsideLabel>;
-begin
-  Result := Copy(Labels);
-  TArray.Sort<TOutsideLabel>(Result, TComparer<TOutsideLabel>.Construct(
-    function(const Left, Right: TOutsideLabel): Integer
-    begin
-      Result := CompareValue(Left.LabelY, Right.LabelY);
-      if Result = 0 then
-        Result := CompareValue(Left.Wedge.CategoryIndex, Right.Wedge.CategoryIndex);
-    end));
-end;
-
 /// <summary>
-/// Walks the column from the top down and moves every label that overlaps the one above
-/// it, or sticks out above <c>Top</c>, down until it just clears.
+/// The rank of every label, in the order given: 0 for the largest segment, equal values in
+/// category order.
 /// </summary>
-class function TOutsideLabelColumn.PushedDown(const Labels: TArray<TOutsideLabel>;
-                                              const Top: Single): TArray<TOutsideLabel>;
+class function TOutsideLabelColumn.RanksBySize(const Labels: TArray<TOutsideLabel>): TArray<Integer>;
 begin
-  Result := Copy(Labels);
-
-  var PreviousBottom := Top;
-  for var Index := 0 to High(Result) do
+  var BySize: TArray<Integer>;
+  SetLength(BySize, Length(Labels));
+  for var Index := 0 to High(Labels) do
   begin
-    const HalfBox = Result[Index].BoxHeight / 2;
-    Result[Index].LabelY := Max(Result[Index].LabelY, PreviousBottom + HalfBox);
-    PreviousBottom := Result[Index].LabelY + HalfBox;
+    BySize[Index] := Index;
   end;
-end;
 
-/// <summary>
-/// Walks the column from the bottom up and moves every label that overlaps the one below
-/// it, or sticks out below <c>Bottom</c>, up until it just clears. After
-/// <c>PushedDown</c>, and with labels that fit the column, this never pushes a label back
-/// above the top.
-/// </summary>
-class function TOutsideLabelColumn.PushedUp(const Labels: TArray<TOutsideLabel>;
-                                            const Bottom: Single): TArray<TOutsideLabel>;
-begin
-  Result := Copy(Labels);
+  TArray.Sort<Integer>(BySize, TComparer<Integer>.Construct(
+    function(const Left, Right: Integer): Integer
+    begin
+      Result := CompareValue(Labels[Right].Wedge.Value, Labels[Left].Wedge.Value);
+      if Result = 0 then
+        Result := CompareValue(Labels[Left].Wedge.CategoryIndex, Labels[Right].Wedge.CategoryIndex);
+    end));
 
-  var NextTop := Bottom;
-  for var Index := High(Result) downto 0 do
+  SetLength(Result, Length(Labels));
+  for var Rank := 0 to High(BySize) do
   begin
-    const HalfBox = Result[Index].BoxHeight / 2;
-    Result[Index].LabelY := Min(Result[Index].LabelY, NextTop - HalfBox);
-    NextTop := Result[Index].LabelY - HalfBox;
+    Result[BySize[Rank]] := Rank;
   end;
 end;
 
@@ -1370,14 +1564,23 @@ begin
   end;
 end;
 
+class function TChartLabelPlacer.IsTooClose(const Box, Other: TRectF; const Spacing: Single): Boolean;
+begin
+  var SpacedBox := Box;
+  SpacedBox.Inflate(Spacing, Spacing);
+
+  Result := SpacedBox.IntersectsWith(Other);
+end;
+
 constructor TChartLabelPlacer.Create(const Canvas: IChartCanvas; const Style: TChartStyle;
-                                     const ClampBounds: TRectF);
+                                     const ClampBounds: TRectF; const Spacing: Single);
 begin
   inherited Create;
   FCanvas := Canvas;
   FScaleFactor := Style.ScaleFactor;
   FBackgroundColor := Style.LabelBackgroundColor;
   FClampBounds := ClampBounds;
+  FSpacing := Spacing;
 end;
 
 procedure TChartLabelPlacer.Draw(const AnchorPoint: TPointF; const LabelText: string;
@@ -1402,7 +1605,44 @@ procedure TChartLabelPlacer.DrawBesideIfClear(const MarkPoint: TPointF; const Di
                                               const LabelText: string; const TextStyle: TChartTextStyle);
 begin
   const TextSize = FCanvas.MeasureText(LabelText, TextStyle);
+  const Center = BesideAnchor(MarkPoint, Directions, TextSize);
 
+  Place(Center, LabelText, TextStyle, TTextAlignH.Center, True);
+end;
+
+procedure TChartLabelPlacer.DrawBeside(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
+                                       const LabelText: string; const TextStyle: TChartTextStyle);
+begin
+  const TextSize = FCanvas.MeasureText(LabelText, TextStyle);
+  const Center = BesideAnchor(MarkPoint, Directions, TextSize);
+
+  Place(Center, LabelText, TextStyle, TTextAlignH.Center, False);
+end;
+
+function TChartLabelPlacer.BesideBox(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
+                                     const LabelText: string; const TextStyle: TChartTextStyle): TRectF;
+begin
+  const TextSize = FCanvas.MeasureText(LabelText, TextStyle);
+  const Center = BesideAnchor(MarkPoint, Directions, TextSize);
+
+  Result := BackgroundBounds(Center, TextSize, TTextAlignH.Center);
+  const Shift = ClampShift(Result);
+  Result.Offset(Shift.X, Shift.Y);
+end;
+
+procedure TChartLabelPlacer.DrawInBox(const Box: TRectF; const LabelText: string; const TextStyle: TChartTextStyle);
+begin
+  Place(Box.CenterPoint, LabelText, TextStyle, TTextAlignH.Center, False);
+end;
+
+/// <summary>
+/// The centre of the label's box beside <c>MarkPoint</c>: in the first of <c>Directions</c>
+/// where clamping does not move the box back towards the point, or else in the one that
+/// moves back least.
+/// </summary>
+function TChartLabelPlacer.BesideAnchor(const MarkPoint: TPointF; const Directions: TArray<TPointF>;
+                                        const TextSize: TSizeF): TPointF;
+begin
   var Center := TPointF.Zero;
   var SmallestShift := MaxSingle;
   for var Direction in Directions do
@@ -1422,7 +1662,7 @@ begin
       Break;
   end;
 
-  Place(Center, LabelText, TextStyle, TTextAlignH.Center, True);
+  Result := Center;
 end;
 
 function TChartLabelPlacer.Place(const AnchorPoint: TPointF; const LabelText: string;
@@ -1503,9 +1743,165 @@ begin
   Result := False;
   for var Existing in FPlacedBoxes do
   begin
-    if Box.IntersectsWith(Existing) then
+    if IsTooClose(Box, Existing, FSpacing) then
       Exit(True);
   end;
+end;
+
+constructor TValueLabelSpreader.Create(const IsHorizontal: Boolean; const Bounds: TRectF; const Spacing: Single);
+begin
+  inherited Create;
+  FIsHorizontal := IsHorizontal;
+  FBounds := Bounds;
+  FSpacing := Spacing;
+end;
+
+/// <summary>
+/// Starts with every label in a cluster of its own, where it wants to be. As long as two
+/// labels of different clusters collide, their clusters become one and are spread again from
+/// where their labels want to be. Every round joins two clusters, so this ends.
+/// </summary>
+function TValueLabelSpreader.Spread(const Labels: TArray<TValueLabelBox>): TArray<TSpreadLabelBox>;
+begin
+  StartOneClusterPerLabel(Labels);
+
+  var First: Integer;
+  var Second: Integer;
+  while TryFindCollision(First, Second) do
+  begin
+    const Cluster = FClusters[First];
+    MergeClusters(Cluster, FClusters[Second]);
+    SpreadCluster(Cluster);
+  end;
+
+  Result := KeptBoxes;
+end;
+
+procedure TValueLabelSpreader.StartOneClusterPerLabel(const Labels: TArray<TValueLabelBox>);
+begin
+  FLabels := Copy(Labels);
+  SetLength(FBoxes, Length(Labels));
+  SetLength(FIsKept, Length(Labels));
+  SetLength(FClusters, Length(Labels));
+  for var Index := 0 to High(Labels) do
+  begin
+    FBoxes[Index] := Labels[Index].Box;
+    FIsKept[Index] := True;
+    FClusters[Index] := Index;
+  end;
+end;
+
+/// <summary>Finds two kept labels of different clusters whose boxes collide.</summary>
+function TValueLabelSpreader.TryFindCollision(out First, Second: Integer): Boolean;
+begin
+  First := -1;
+  Second := -1;
+
+  for var FirstIndex := 0 to High(FBoxes) do
+  begin
+    if not FIsKept[FirstIndex] then
+      Continue;
+
+    for var SecondIndex := FirstIndex + 1 to High(FBoxes) do
+    begin
+      const IsCandidatePair = FIsKept[SecondIndex] and (FClusters[FirstIndex] <> FClusters[SecondIndex]);
+      if IsCandidatePair and TChartLabelPlacer.IsTooClose(FBoxes[FirstIndex], FBoxes[SecondIndex], FSpacing) then
+      begin
+        First := FirstIndex;
+        Second := SecondIndex;
+        Exit(True);
+      end;
+    end;
+  end;
+
+  Result := False;
+end;
+
+function TValueLabelSpreader.KeptBoxes: TArray<TSpreadLabelBox>;
+begin
+  Result := [];
+  for var Index := 0 to High(FBoxes) do
+  begin
+    if not FIsKept[Index] then
+      Continue;
+
+    var SpreadBox: TSpreadLabelBox;
+    SpreadBox.Index := Index;
+    SpreadBox.Box := FBoxes[Index];
+    Result := Result + [SpreadBox];
+  end;
+end;
+
+procedure TValueLabelSpreader.MergeClusters(const Target, Source: Integer);
+begin
+  for var Index := 0 to High(FClusters) do
+  begin
+    const IsInSource = (FClusters[Index] = Source);
+    if IsInSource then
+      FClusters[Index] := Target;
+  end;
+end;
+
+/// <summary>
+/// Stacks every label of <c>Cluster</c> as one column along the value axis, in the order of
+/// the points they label, from where each wants to be, and keeps the ones that fit, earliest
+/// in the given order first.
+/// </summary>
+procedure TValueLabelSpreader.SpreadCluster(const Cluster: Integer);
+begin
+  var ColumnLabels: TArray<TColumnLabel>;
+  for var Index := 0 to High(FLabels) do
+  begin
+    const IsInCluster = (FClusters[Index] = Cluster);
+    if not IsInCluster then
+      Continue;
+
+    const ValueLabel = FLabels[Index];
+    const ColumnLabel = TColumnLabel.Create(Index, Index, AlongValueAxis(ValueLabel.MarkPoint),
+                                            CenterAlongValueAxis(ValueLabel.Box), SizeAlongValueAxis(ValueLabel.Box));
+    ColumnLabels := ColumnLabels + [ColumnLabel];
+    FIsKept[Index] := False;
+  end;
+
+  const Start = IfThen(FIsHorizontal, FBounds.Left, FBounds.Top);
+  const Finish = IfThen(FIsHorizontal, FBounds.Right, FBounds.Bottom);
+  for var ColumnLabel in TLabelColumn.Spread(ColumnLabels, Start, Finish, FSpacing) do
+  begin
+    FBoxes[ColumnLabel.Key] := MovedAlongValueAxis(FLabels[ColumnLabel.Key].Box, ColumnLabel.Center);
+    FIsKept[ColumnLabel.Key] := True;
+  end;
+end;
+
+function TValueLabelSpreader.AlongValueAxis(const Point: TPointF): Single;
+begin
+  if FIsHorizontal then
+    Result := Point.X
+  else
+    Result := Point.Y;
+end;
+
+function TValueLabelSpreader.CenterAlongValueAxis(const Box: TRectF): Single;
+begin
+  Result := AlongValueAxis(Box.CenterPoint);
+end;
+
+function TValueLabelSpreader.SizeAlongValueAxis(const Box: TRectF): Single;
+begin
+  if FIsHorizontal then
+    Result := Box.Width
+  else
+    Result := Box.Height;
+end;
+
+function TValueLabelSpreader.MovedAlongValueAxis(const Box: TRectF; const Center: Single): TRectF;
+begin
+  const Distance = Center - CenterAlongValueAxis(Box);
+
+  Result := Box;
+  if FIsHorizontal then
+    Result.Offset(Distance, 0)
+  else
+    Result.Offset(0, Distance);
 end;
 
 constructor TValueAxisEngine.Create(const Plot: TChartPlot);
@@ -4660,17 +5056,47 @@ begin
   if HasNoLabels then
     Exit;
 
-  const Placer = TChartLabelPlacer.Create(FCanvas, FStyle, ValueLabelClampBounds);
+  const Candidates = SelectedValueLabelCandidates;
+  const Placer = TChartLabelPlacer.Create(FCanvas, FStyle, ValueLabelClampBounds, ValueLabelSpacing);
   try
-    for var Group in FSeriesRenderer.BuildValueLabelGroups do
-    begin
-      for var Candidate in SelectValueLabelCandidates(Group, FPlot.ValueLabels) do
-      begin
-        DrawValueLabelCandidate(Placer, Candidate);
-      end;
+    const Overlap = EffectiveValueLabelOverlap;
+    case Overlap of
+      TValueLabelOverlap.None : DrawEveryValueLabel(Placer, Candidates);
+      TValueLabelOverlap.Hide : DrawClearValueLabels(Placer, Candidates);
+      TValueLabelOverlap.Move : DrawMovedValueLabels(Placer, Candidates);
+    else
+      raise ENotSupportedException.CreateFmt('Unsupported value label overlap: %d', [Ord(Overlap)]);
     end;
   finally
     Placer.Free;
+  end;
+end;
+
+/// <summary>
+/// The overlap rule the value labels follow: <c>Plot.ValueLabelOverlap</c>, except that
+/// <c>Move</c> falls back to <c>Hide</c> on a kind that draws bars, where a moved label
+/// would cover the end of its bar.
+/// </summary>
+function TChartRenderJob.EffectiveValueLabelOverlap: TValueLabelOverlap;
+begin
+  const MovesOverBars = (FPlot.ValueLabelOverlap = TValueLabelOverlap.Move) and
+                        TChartKindTraits.DrawsBars(FPlot.Kind);
+  if MovesOverBars then
+    Exit(TValueLabelOverlap.Hide);
+
+  Result := FPlot.ValueLabelOverlap;
+end;
+
+/// <summary>
+/// The candidates that get a value label, in the fixed order of SPEC.md 4.12: group by
+/// group, and within a group in the order of its points.
+/// </summary>
+function TChartRenderJob.SelectedValueLabelCandidates: TArray<TValueLabelCandidate>;
+begin
+  Result := [];
+  for var Group in FSeriesRenderer.BuildValueLabelGroups do
+  begin
+    Result := Result + SelectValueLabelCandidates(Group, FPlot.ValueLabels);
   end;
 end;
 
@@ -4718,11 +5144,58 @@ begin
   end;
 end;
 
-procedure TChartRenderJob.DrawValueLabelCandidate(const Placer: TChartLabelPlacer;
-                                                  const Candidate: TValueLabelCandidate);
+procedure TChartRenderJob.DrawEveryValueLabel(const Placer: TChartLabelPlacer;
+                                              const Candidates: TArray<TValueLabelCandidate>);
 begin
-  Placer.DrawBesideIfClear(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
-                           AxisTextStyle);
+  for var Candidate in Candidates do
+  begin
+    Placer.DrawBeside(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value), AxisTextStyle);
+  end;
+end;
+
+procedure TChartRenderJob.DrawClearValueLabels(const Placer: TChartLabelPlacer;
+                                               const Candidates: TArray<TValueLabelCandidate>);
+begin
+  for var Candidate in Candidates do
+  begin
+    Placer.DrawBesideIfClear(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
+                             AxisTextStyle);
+  end;
+end;
+
+/// <summary>
+/// Works out where every label wants to be first, then lets <c>TValueLabelSpreader</c> move
+/// the ones that collide apart along the value axis, and draws the ones that fit.
+/// </summary>
+procedure TChartRenderJob.DrawMovedValueLabels(const Placer: TChartLabelPlacer;
+                                               const Candidates: TArray<TValueLabelCandidate>);
+begin
+  var Labels: TArray<TValueLabelBox>;
+  SetLength(Labels, Length(Candidates));
+  for var Index := 0 to High(Candidates) do
+  begin
+    const Candidate = Candidates[Index];
+    Labels[Index].MarkPoint := Candidate.MarkPoint;
+    Labels[Index].Box := Placer.BesideBox(Candidate.MarkPoint, Candidate.Directions, ValueLabelText(Candidate.Value),
+                                          AxisTextStyle);
+  end;
+
+  const IsHorizontal = (FPlot.Orientation = TChartOrientation.Horizontal);
+  const Spreader = TValueLabelSpreader.Create(IsHorizontal, ValueLabelClampBounds, ValueLabelSpacing);
+  try
+    for var SpreadBox in Spreader.Spread(Labels) do
+    begin
+      const LabelText = ValueLabelText(Candidates[SpreadBox.Index].Value);
+      Placer.DrawInBox(SpreadBox.Box, LabelText, AxisTextStyle);
+    end;
+  finally
+    Spreader.Free;
+  end;
+end;
+
+function TChartRenderJob.ValueLabelSpacing: Single;
+begin
+  Result := FPlot.ValueLabelSpacing * FStyle.ScaleFactor;
 end;
 
 function TChartRenderJob.ValueLabelText(const Value: Double): string;

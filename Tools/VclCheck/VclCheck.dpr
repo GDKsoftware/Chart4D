@@ -586,6 +586,8 @@ begin
       Saved.LegendPosition := TLegendPosition.Bottom;
       Saved.LegendReversed := True;
       Saved.ValueLabels := TValueLabelMode.Extremes;
+      Saved.ValueLabelOverlap := TValueLabelOverlap.Move;
+      Saved.ValueLabelSpacing := 4;
       Saved.HighlightedSeriesIndex := 1;
       Saved.DonutCenterText := '91%';
       Saved.ShowTooltips := False;
@@ -620,6 +622,10 @@ begin
         raise EChart4DException.Create('LegendReversed did not survive the DFM round trip');
       if Loaded.ValueLabels <> TValueLabelMode.Extremes then
         raise EChart4DException.Create('ValueLabels did not survive the DFM round trip');
+      if Loaded.ValueLabelOverlap <> TValueLabelOverlap.Move then
+        raise EChart4DException.Create('ValueLabelOverlap did not survive the DFM round trip');
+      if Loaded.ValueLabelSpacing <> 4 then
+        raise EChart4DException.Create('ValueLabelSpacing did not survive the DFM round trip');
       if Loaded.HighlightedSeriesIndex <> 1 then
         raise EChart4DException.Create('HighlightedSeriesIndex did not survive the DFM round trip');
       if Loaded.DonutCenterText <> '91%' then

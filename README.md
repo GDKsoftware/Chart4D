@@ -112,6 +112,18 @@ inside the plot when it would cover an axis label, and is skipped when it would 
 with a label already drawn. The result is deterministic, so a chart looks the same on every
 run.
 
+Several lines close together can leave points without a label. Let the labels move out of
+each other's way instead, along the value axis, or draw them all:
+
+```pascal
+Plot.ValueLabelOverlap := TValueLabelOverlap.Move;  // None, Hide (default), Move
+Plot.ValueLabelSpacing := 2;                        // smallest gap between two labels, in pixels
+```
+
+`Move` leaves a label out only when the plot has no room left for it, and then the same
+labels `Hide` would leave out go first. On bar charts `Move` acts as `Hide`, because a label
+moved along the value axis would cover the end of its bar.
+
 Pie and donut segments label themselves, "Fossil (70%)" by default. When the legend already
 names the categories, show the share alone:
 
@@ -504,9 +516,10 @@ search path, then create the control in code.
 Drop a `TChart4D` on a form and the Object Inspector carries the settings that hold a
 single value: `Kind`, `Title`, `Subtitle`, `TitleAlignment`, `SubtitleAlignment`, `Source`,
 `Orientation`, `StackMode`, `LegendPosition`, `LegendReversed`, `LegendForSingleItem`,
-`ValueLabels`, `HighlightedSeriesIndex`, `DonutCenterText`, `ShowTooltips` and
-`TooltipFormat`. Each one mirrors the property of the same name on `Plot`, or, for the two
-tooltip settings, on the control's `TChartView`, so setting it in the designer and setting
+`ValueLabels`, `ValueLabelOverlap`, `ValueLabelSpacing`, `HighlightedSeriesIndex`,
+`DonutCenterText`, `ShowTooltips` and `TooltipFormat`. Each one mirrors the property of the
+same name on `Plot`, or, for the two tooltip settings, on the control's `TChartView`, so
+setting it in the designer and setting
 it in code do the same thing.
 
 Series, categories and annotations stay in code. They are lists rather than single values

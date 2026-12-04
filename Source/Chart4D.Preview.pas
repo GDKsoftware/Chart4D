@@ -91,6 +91,8 @@ begin
   Preview.LegendLabels := Settings.LegendLabels;
   Preview.LegendLabelDecimals := Settings.LegendLabelDecimals;
   Preview.ValueLabels := Settings.ValueLabels;
+  Preview.ValueLabelOverlap := Settings.ValueLabelOverlap;
+  Preview.ValueLabelSpacing := Settings.ValueLabelSpacing;
   Preview.SegmentLabels := Settings.SegmentLabels;
   Preview.SegmentLabelDecimals := Settings.SegmentLabelDecimals;
   Preview.SegmentLabelPosition := Settings.SegmentLabelPosition;
