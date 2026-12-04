@@ -174,6 +174,14 @@ type
   end;
 
   /// <summary>
+  /// The shape of the mark a hit target stands for, which decides how the hover overlay
+  /// highlights it: <c>Bar</c> for a bar-shaped mark (a <c>Bar</c>, <c>GroupedBar</c> or
+  /// <c>Range</c> bar, a <c>StackedBar</c> segment or a <c>Histogram</c> bin), <c>Wedge</c>
+  /// for a <c>Pie</c> or <c>Donut</c> wedge, and <c>Point</c> for every other data point.
+  /// </summary>
+  TChartMarkShape = (Point, Bar, Wedge);
+
+  /// <summary>
   /// Base exception raised by Chart4D for invalid input and rendering errors.
   /// </summary>
   EChart4DException = class(Exception);
@@ -231,6 +239,34 @@ type
   end;
 
   /// <summary>
+  /// A wedge of a circle, or of a ring when <c>InnerRadius</c> is above 0: the shape of a
+  /// <c>Pie</c> or <c>Donut</c> segment, in pixels and degrees.
+  /// </summary>
+  TChartSector = record
+    /// <summary>The center of the circle.</summary>
+    Center: TPointF;
+    /// <summary>The inner radius; 0 for a <c>Pie</c> wedge.</summary>
+    InnerRadius: Single;
+    /// <summary>The outer radius.</summary>
+    OuterRadius: Single;
+    /// <summary>
+    /// The start angle in degrees, 0&deg; at 3 o'clock, increasing clockwise (screen-angle
+    /// convention).
+    /// </summary>
+    StartAngle: Single;
+    /// <summary>The sweep angle in degrees, measured clockwise from <c>StartAngle</c>.</summary>
+    SweepAngle: Single;
+
+    /// <summary>Returns the sector with the given center, radii and angles.</summary>
+    class function Create(const Center: TPointF; const InnerRadius, OuterRadius, StartAngle,
+                          SweepAngle: Single): TChartSector; static;
+    /// <summary>Whether the sector has a hole: its inner radius is above 0.</summary>
+    function IsRing: Boolean;
+    /// <summary>Whether the sector sweeps the whole circle, so it has no radial edges.</summary>
+    function IsFullCircle: Boolean;
+  end;
+
+  /// <summary>
   /// The result of a hover hit-test against a chart's hit map: which data point, if
   /// any, is under the pointer, and the information needed to draw a tooltip for it.
   /// </summary>
@@ -263,6 +299,15 @@ type
     AnchorY: Single;
     /// <summary>The resolved series color.</summary>
     Color: TAlphaColor;
+    /// <summary>
+    /// The shape of the mark the data point is drawn as, which <c>Bounds</c> or
+    /// <c>Sector</c> describes in pixels. <c>Point</c> when the hit-test found nothing.
+    /// </summary>
+    Shape: TChartMarkShape;
+    /// <summary>The rectangle of the mark when <c>Shape</c> is <c>Bar</c>; empty otherwise.</summary>
+    Bounds: TRectF;
+    /// <summary>The wedge of the mark when <c>Shape</c> is <c>Wedge</c>; empty otherwise.</summary>
+    Sector: TChartSector;
   end;
 
   /// <summary>
@@ -364,6 +409,29 @@ type
   TChartTooltipTextEvent = procedure(Sender: TObject; const Info: TChartHitInfo; var Text: string) of object;
 
 implementation
+
+uses
+  System.Math;
+
+class function TChartSector.Create(const Center: TPointF; const InnerRadius, OuterRadius, StartAngle,
+                                   SweepAngle: Single): TChartSector;
+begin
+  Result.Center      := Center;
+  Result.InnerRadius := InnerRadius;
+  Result.OuterRadius := OuterRadius;
+  Result.StartAngle  := StartAngle;
+  Result.SweepAngle  := SweepAngle;
+end;
+
+function TChartSector.IsRing: Boolean;
+begin
+  Result := (InnerRadius > 0);
+end;
+
+function TChartSector.IsFullCircle: Boolean;
+begin
+  Result := SameValue(SweepAngle, 360);
+end;
 
 class function TChartKindTraits.IsCircular(const Kind: TChartKind): Boolean;
 begin

@@ -503,6 +503,12 @@ A bar's border lies inside the bar, so the bar keeps its size, and two stacked s
 share one border-wide seam. A segment's border runs along its outline, so on the default
 white background a white border reads as a gap between the segments.
 
+A hovered bar, stacked segment, histogram bin or pie or donut segment can take a border
+instead of the highlight dot. `Style.HoverBorderWidth := 2;` draws it along the same outline
+as the mark border, in `HoverBorderColor` (`ChartTextDark` by default), in place of that
+mark's own border; the fill keeps its color and the tooltip stays on top. Other kinds keep
+the dot.
+
 The palette:
 
 ```pascal

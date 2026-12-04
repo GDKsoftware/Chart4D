@@ -12,7 +12,7 @@ unit Chart4D.Tooltip;
 
 /// <summary>
 /// Hit-testing against a chart's hit map and drawing of the in-chart hover tooltip
-/// (highlight circle plus text box), per the Chart4D editorial style.
+/// (highlight circle or hover border, plus text box), per the Chart4D editorial style.
 /// </summary>
 
 interface
@@ -45,6 +45,10 @@ type
     class function NormalizeAngleDegrees(const Angle: Single): Single; static;
     class function SectorContainsAngle(const PointAngle, StartAngle, SweepAngle: Single): Boolean; static;
 
+    class procedure DrawHighlight(const Canvas: IChartCanvas; const Style: TChartStyle;
+                                  const Info: TChartHitInfo); static;
+    class procedure DrawBarHoverBorder(const Canvas: IChartCanvas; const Style: TChartStyle;
+                                       const Info: TChartHitInfo; const HoverBorderWidth: Single); static;
     class function FontSize(const Style: TChartStyle): Single; static;
     class function BuildLines(const Info: TChartHitInfo; const FormattedValue: string): TArray<string>; static;
     class function LabelledValue(const Caption, FormattedValue: string): string; static;
@@ -90,8 +94,9 @@ type
                              const PercentageDecimals: Integer): string; static;
 
     /// <summary>
-    /// Draws the hover highlight circle at <c>Info</c>'s anchor and a tooltip box with
-    /// the default text of <c>BuildText</c>, clamped inside <c>[0, Width] x [0, Height]</c>.
+    /// Draws the hover highlight of <c>Info</c>, as the second overload does, and a tooltip
+    /// box with the default text of <c>BuildText</c>, clamped inside
+    /// <c>[0, Width] x [0, Height]</c>.
     /// <c>LocaleName</c>, when non-empty, formats <c>Info.Value</c> with that locale instead
     /// of the invariant convention. <c>Decimals</c> fixes how many decimals that value is
     /// shown with, and defaults to <c>AutomaticDecimals</c>. <c>UseThousandSeparator</c>
@@ -107,9 +112,13 @@ type
                          const UseThousandSeparator: Boolean = False); overload; static;
 
     /// <summary>
-    /// Draws the hover highlight circle at <c>Info</c>'s anchor and a tooltip box with
-    /// <c>Text</c>, one line per line of <c>Text</c>, clamped inside
-    /// <c>[0, Width] x [0, Height]</c>. An empty <c>Text</c> draws the highlight only.
+    /// Draws the hover highlight of <c>Info</c> and a tooltip box over it with <c>Text</c>,
+    /// one line per line of <c>Text</c>, clamped inside <c>[0, Width] x [0, Height]</c>. An
+    /// empty <c>Text</c> draws the highlight only. The highlight is a circle at
+    /// <c>Info</c>'s anchor, unless <c>Style.HoverBorderWidth</c> is above 0 and the point
+    /// is a bar or a wedge: then it is a border of that width in
+    /// <c>Style.HoverBorderColor</c> along the mark's outline, as <c>MarkBorderWidth</c>
+    /// draws one, over the mark's own border.
     /// </summary>
     class procedure Draw(const Canvas: IChartCanvas; const Style: TChartStyle;
                          const Info: TChartHitInfo; const Text: string;
@@ -121,7 +130,8 @@ implementation
 uses
   System.Math,
   System.SysUtils,
-  System.UITypes;
+  System.UITypes,
+  Chart4D.Borders;
 
 class function TChartTooltip.NormalizeAngleDegrees(const Angle: Single): Single;
 begin
@@ -214,8 +224,7 @@ class procedure TChartTooltip.Draw(const Canvas: IChartCanvas; const Style: TCha
                                    const Info: TChartHitInfo; const Text: string;
                                    const Width, Height: Single);
 begin
-  const HighlightRadius = 5 * Style.ScaleFactor;
-  Canvas.FillCircle(Info.AnchorX, Info.AnchorY, HighlightRadius, Info.Color);
+  DrawHighlight(Canvas, Style, Info);
 
   const HasText = (Text <> '');
   if not HasText then
@@ -232,6 +241,48 @@ begin
 
   DrawBox(Canvas, Bounds, Style.ScaleFactor);
   DrawLines(Canvas, Lines, TextStyle, Bounds, Padding, LineHeight);
+end;
+
+class procedure TChartTooltip.DrawHighlight(const Canvas: IChartCanvas; const Style: TChartStyle;
+                                            const Info: TChartHitInfo);
+begin
+  const HoverBorderWidth = Style.HoverBorderWidth * Style.ScaleFactor;
+  const HasHoverBorder = (HoverBorderWidth > 0) and (Info.Shape <> TChartMarkShape.Point);
+  if not HasHoverBorder then
+  begin
+    const HighlightRadius = 5 * Style.ScaleFactor;
+    Canvas.FillCircle(Info.AnchorX, Info.AnchorY, HighlightRadius, Info.Color);
+    Exit;
+  end;
+
+  case Info.Shape of
+    TChartMarkShape.Bar   : DrawBarHoverBorder(Canvas, Style, Info, HoverBorderWidth);
+    TChartMarkShape.Wedge : TChartBorderPainter.DrawSectorOutline(Canvas, Info.Sector, Style.HoverBorderColor,
+                                                                  HoverBorderWidth);
+  else
+    raise ENotSupportedException.CreateFmt('A hover border needs a bar or a wedge, got mark shape %d',
+                                           [Ord(Info.Shape)]);
+  end;
+end;
+
+/// <summary>
+/// Draws the hover border inside a bar. Where the bar's own border is wider, the part of it
+/// the hover border does not cover is first painted in the bar's color, so the hover border
+/// takes the place of that border instead of lying on top of it.
+/// </summary>
+class procedure TChartTooltip.DrawBarHoverBorder(const Canvas: IChartCanvas; const Style: TChartStyle;
+                                                 const Info: TChartHitInfo; const HoverBorderWidth: Single);
+begin
+  const MarkBorderWidth = Style.MarkBorderWidth * Style.ScaleFactor;
+  const IsMarkBorderWider = (MarkBorderWidth > HoverBorderWidth);
+  if IsMarkBorderWider then
+  begin
+    const MarkBorderEdges = TChartBorderEdges.Uniform(MarkBorderWidth);
+    TChartBorderPainter.DrawInside(Canvas, Info.Bounds, MarkBorderEdges, Info.Color);
+  end;
+
+  const HoverBorderEdges = TChartBorderEdges.Uniform(HoverBorderWidth);
+  TChartBorderPainter.DrawInside(Canvas, Info.Bounds, HoverBorderEdges, Style.HoverBorderColor);
 end;
 
 class function TChartTooltip.FontSize(const Style: TChartStyle): Single;

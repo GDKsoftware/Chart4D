@@ -40,6 +40,7 @@ uses
   Chart4D.Axis in '..\..\Source\Chart4D.Axis.pas',
   Chart4D.Canvas.Interfaces in '..\..\Source\Chart4D.Canvas.Interfaces.pas',
   Chart4D.Plot in '..\..\Source\Chart4D.Plot.pas',
+  Chart4D.Borders in '..\..\Source\Chart4D.Borders.pas',
   Chart4D.Renderer in '..\..\Source\Chart4D.Renderer.pas',
   Chart4D.Tooltip in '..\..\Source\Chart4D.Tooltip.pas',
   Chart4D.Hover in '..\..\Source\Chart4D.Hover.pas',

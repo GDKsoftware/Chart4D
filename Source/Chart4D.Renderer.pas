@@ -84,6 +84,7 @@ uses
   System.Types,
   System.UITypes,
   Chart4D.Axis,
+  Chart4D.Borders,
   Chart4D.Consts,
   Chart4D.Series,
   Chart4D.Style;
@@ -328,42 +329,6 @@ type
   end;
 
   /// <summary>
-  /// The thickness of a border along each edge of a rectangle, in pixels.
-  /// </summary>
-  TChartBorderEdges = record
-    /// <summary>The thickness along the left edge.</summary>
-    Left: Single;
-    /// <summary>The thickness along the top edge.</summary>
-    Top: Single;
-    /// <summary>The thickness along the right edge.</summary>
-    Right: Single;
-    /// <summary>The thickness along the bottom edge.</summary>
-    Bottom: Single;
-
-    /// <summary>Returns a border of <c>Width</c> along all four edges.</summary>
-    class function Uniform(const Width: Single): TChartBorderEdges; static;
-  end;
-
-  /// <summary>
-  /// Draws a border on the inside of a rectangle, as up to four filled strips, so the
-  /// border never makes the rectangle larger. Filled strips rather than a stroke, because
-  /// a stroke is centred on its path on every back end.
-  /// </summary>
-  TChartBorderPainter = class
-  private
-    class procedure FillStrip(const Canvas: IChartCanvas; const Strip: TRectF; const Color: TAlphaColor); static;
-
-  public
-    /// <summary>
-    /// Draws a border of <c>Edges</c> inside <c>Bounds</c>. An edge of 0 gets no border.
-    /// When the border along two opposite edges would meet or cross, the whole rectangle
-    /// takes the border color. An empty rectangle draws nothing.
-    /// </summary>
-    class procedure DrawInside(const Canvas: IChartCanvas; const Bounds: TRectF;
-                               const Edges: TChartBorderEdges; const Color: TAlphaColor); static;
-  end;
-
-  /// <summary>
   /// Draws labels that sit on top of chart ink, each on its own box in the style's
   /// <c>LabelBackgroundColor</c>: it sizes the box around the measured text, shifts it back
   /// inside the clamp bounds when it would stick out, and remembers where every box landed
@@ -566,11 +531,16 @@ type
     procedure AddCircle(const Center: TPointF; const Info: TChartHitInfo); overload;
     /// <summary>Adds a circular target of <c>Radius</c> at <c>Center</c>.</summary>
     procedure AddCircle(const Center: TPointF; const Info: TChartHitInfo; const Radius: Single); overload;
-    /// <summary>Adds a rectangular target covering <c>Bounds</c>.</summary>
+    /// <summary>
+    /// Adds the rectangular target of a bar-shaped mark covering <c>Bounds</c>, with
+    /// <c>Info</c> describing the mark as a bar of those bounds.
+    /// </summary>
     procedure AddRect(const Bounds: TRectF; const Info: TChartHitInfo);
-    /// <summary>Adds an annular sector target, as a <c>Pie</c> or <c>Donut</c> wedge needs.</summary>
-    procedure AddSector(const Center: TPointF; const InnerRadius, OuterRadius, StartAngle, SweepAngle: Single;
-                        const Info: TChartHitInfo);
+    /// <summary>
+    /// Adds the annular sector target of a <c>Pie</c> or <c>Donut</c> wedge, with
+    /// <c>Info</c> describing the mark as that wedge.
+    /// </summary>
+    procedure AddSector(const Sector: TChartSector; const Info: TChartHitInfo);
 
     /// <summary>Every target added so far, in the order they were drawn.</summary>
     property Targets: TArray<TChartHitTarget> read FTargets;
@@ -1150,12 +1120,9 @@ type
     function OutsideLabelRoom(const Wedges: TArray<TPieWedge>; const Frame: TPieFrame): TSizeF;
     function InnerRadius(const OuterRadius: Single): Single;
     function Total(const Values: TArray<Double>): Double;
-    function SegmentCount(const SweepAngle: Single): Integer;
-    function ArcPoints(const Center: TPointF; const Radius, StartAngle, SweepAngle: Single;
-                       const SegmentCount: Integer): TArray<TPointF>;
     function BuildWedges(const Values: TArray<Double>; const Total: Double): TArray<TPieWedge>;
     function LabelOrder(const Wedges: TArray<TPieWedge>): TArray<TPieWedge>;
-    function WedgePoints(const Wedge: TPieWedge; const Frame: TPieFrame): TArray<TPointF>;
+    function WedgeSector(const Wedge: TPieWedge; const Frame: TPieFrame): TChartSector;
     procedure DrawWedge(const Wedge: TPieWedge; const Frame: TPieFrame);
     procedure DrawWedgeBorder(const Wedge: TPieWedge; const Frame: TPieFrame);
     procedure DrawLabels(const Wedges: TArray<TPieWedge>; const Frame: TPieFrame);
@@ -1603,20 +1570,23 @@ begin
   Target.Bounds := Bounds;
   Target.Radius := 0;
   Target.Info := Info;
+  Target.Info.Shape := TChartMarkShape.Bar;
+  Target.Info.Bounds := Bounds;
   FTargets := FTargets + [Target];
 end;
 
-procedure TChartHitMap.AddSector(const Center: TPointF; const InnerRadius, OuterRadius, StartAngle, SweepAngle: Single;
-                                 const Info: TChartHitInfo);
+procedure TChartHitMap.AddSector(const Sector: TChartSector; const Info: TChartHitInfo);
 begin
   var Target := Default(TChartHitTarget);
   Target.IsSector := True;
-  Target.Center := Center;
-  Target.InnerRadius := InnerRadius;
-  Target.OuterRadius := OuterRadius;
-  Target.StartAngle := StartAngle;
-  Target.SweepAngle := SweepAngle;
+  Target.Center := Sector.Center;
+  Target.InnerRadius := Sector.InnerRadius;
+  Target.OuterRadius := Sector.OuterRadius;
+  Target.StartAngle := Sector.StartAngle;
+  Target.SweepAngle := Sector.SweepAngle;
   Target.Info := Info;
+  Target.Info.Shape := TChartMarkShape.Wedge;
+  Target.Info.Sector := Sector;
   FTargets := FTargets + [Target];
 end;
 
@@ -1644,45 +1614,6 @@ begin
   SpacedBox.Inflate(Spacing, Spacing);
 
   Result := SpacedBox.IntersectsWith(Other);
-end;
-
-class function TChartBorderEdges.Uniform(const Width: Single): TChartBorderEdges;
-begin
-  Result.Left   := Width;
-  Result.Top    := Width;
-  Result.Right  := Width;
-  Result.Bottom := Width;
-end;
-
-class procedure TChartBorderPainter.DrawInside(const Canvas: IChartCanvas; const Bounds: TRectF;
-                                               const Edges: TChartBorderEdges; const Color: TAlphaColor);
-begin
-  const IsEmpty = (Bounds.Width <= 0) or (Bounds.Height <= 0);
-  if IsEmpty then
-    Exit;
-
-  const FillsTheWhole = (Edges.Top + Edges.Bottom >= Bounds.Height) or
-                        (Edges.Left + Edges.Right >= Bounds.Width);
-  if FillsTheWhole then
-  begin
-    Canvas.FillRect(Bounds, Color);
-    Exit;
-  end;
-
-  const InnerTop = Bounds.Top + Edges.Top;
-  const InnerBottom = Bounds.Bottom - Edges.Bottom;
-  FillStrip(Canvas, TRectF.Create(Bounds.Left, Bounds.Top, Bounds.Right, InnerTop), Color);
-  FillStrip(Canvas, TRectF.Create(Bounds.Left, InnerBottom, Bounds.Right, Bounds.Bottom), Color);
-  FillStrip(Canvas, TRectF.Create(Bounds.Left, InnerTop, Bounds.Left + Edges.Left, InnerBottom), Color);
-  FillStrip(Canvas, TRectF.Create(Bounds.Right - Edges.Right, InnerTop, Bounds.Right, InnerBottom), Color);
-end;
-
-class procedure TChartBorderPainter.FillStrip(const Canvas: IChartCanvas; const Strip: TRectF;
-                                              const Color: TAlphaColor);
-begin
-  const HasArea = (Strip.Width > 0) and (Strip.Height > 0);
-  if HasArea then
-    Canvas.FillRect(Strip, Color);
 end;
 
 constructor TChartLabelPlacer.Create(const Canvas: IChartCanvas; const Style: TChartStyle;
@@ -3910,22 +3841,6 @@ begin
   Result := TChartArray.Sum(Values);
 end;
 
-function TCircularSeriesRenderer.SegmentCount(const SweepAngle: Single): Integer;
-begin
-  Result := Max(2, Ceil(SweepAngle / 6));
-end;
-
-function TCircularSeriesRenderer.ArcPoints(const Center: TPointF; const Radius, StartAngle, SweepAngle: Single;
-                                           const SegmentCount: Integer): TArray<TPointF>;
-begin
-  SetLength(Result, SegmentCount + 1);
-  for var Index := 0 to SegmentCount do
-  begin
-    const Angle = DegToRad(StartAngle + SweepAngle * Index / SegmentCount);
-    Result[Index] := TPointF.Create(Center.X + Radius * Cos(Angle), Center.Y + Radius * Sin(Angle));
-  end;
-end;
-
 /// <summary>
 /// The wedges in the order their labels are offered to the placer: the largest value
 /// first, so when two labels collide it is the smaller segment's that goes. Equal values
@@ -3944,57 +3859,29 @@ begin
     end));
 end;
 
-function TCircularSeriesRenderer.WedgePoints(const Wedge: TPieWedge; const Frame: TPieFrame): TArray<TPointF>;
+function TCircularSeriesRenderer.WedgeSector(const Wedge: TPieWedge; const Frame: TPieFrame): TChartSector;
 begin
-  const Segments = SegmentCount(Wedge.SweepAngle);
-  const OuterArc = ArcPoints(Frame.Center, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments);
-
-  if Frame.IsDonut then
-    Result := OuterArc + TChartArray.Reversed<TPointF>(
-                ArcPoints(Frame.Center, Frame.InnerRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments))
-  else
-    Result := [Frame.Center] + OuterArc;
+  Result := TChartSector.Create(Frame.Center, Frame.InnerRadius, Frame.OuterRadius, Wedge.StartAngle,
+                                Wedge.SweepAngle);
 end;
 
 procedure TCircularSeriesRenderer.DrawWedge(const Wedge: TPieWedge; const Frame: TPieFrame);
 begin
   const Color = FPlot.CategoryColor(Wedge.CategoryIndex);
-  const Points = WedgePoints(Wedge, Frame);
+  const Sector = WedgeSector(Wedge, Frame);
+  const Points = TChartSectorOutline.Points(Sector);
   FCanvas.FillPolygon(Points, Color);
 
   const Info = TChartHitMap.BuildInfo(0, Wedge.CategoryIndex, '', CategoryLabel(Wedge.CategoryIndex),
                                       Wedge.Value, SegmentLabelPoint(Wedge, Frame), Color);
   const WedgeInfo = TChartHitMap.WithPercentage(Info, Wedge.Value, Frame.Total);
-  FHitMap.AddSector(Frame.Center, Frame.InnerRadius, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, WedgeInfo);
+  FHitMap.AddSector(Sector, WedgeInfo);
 end;
 
-/// <summary>
-/// Strokes a wedge's outline. A wedge that is the whole circle has no radial edges, since
-/// there is no neighbour to separate it from, so only its rim is stroked: the outer circle,
-/// and on a donut the inner one too.
-/// </summary>
 procedure TCircularSeriesRenderer.DrawWedgeBorder(const Wedge: TPieWedge; const Frame: TPieFrame);
 begin
-  const Color = FStyle.MarkBorderColor;
-  const Width = FStyle.MarkBorderWidth;
-
-  const IsFullCircle = SameValue(Wedge.SweepAngle, 360);
-  if not IsFullCircle then
-  begin
-    const Outline = WedgePoints(Wedge, Frame);
-    FCanvas.DrawPolygon(Outline, Color, Width);
-    Exit;
-  end;
-
-  const Segments = SegmentCount(Wedge.SweepAngle);
-  const OuterCircle = ArcPoints(Frame.Center, Frame.OuterRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments);
-  FCanvas.DrawPolygon(OuterCircle, Color, Width);
-
-  if Frame.IsDonut then
-  begin
-    const InnerCircle = ArcPoints(Frame.Center, Frame.InnerRadius, Wedge.StartAngle, Wedge.SweepAngle, Segments);
-    FCanvas.DrawPolygon(InnerCircle, Color, Width);
-  end;
+  const Sector = WedgeSector(Wedge, Frame);
+  TChartBorderPainter.DrawSectorOutline(FCanvas, Sector, FStyle.MarkBorderColor, FStyle.MarkBorderWidth);
 end;
 
 procedure TCircularSeriesRenderer.DrawLabels(const Wedges: TArray<TPieWedge>; const Frame: TPieFrame);

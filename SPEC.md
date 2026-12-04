@@ -38,6 +38,7 @@ Chart4D/
 │   ├── Chart4D.Axis.pas
 │   ├── Chart4D.Canvas.Interfaces.pas
 │   ├── Chart4D.Plot.pas
+│   ├── Chart4D.Borders.pas      Bar and wedge outlines and their borders (4.35)
 │   ├── Chart4D.Renderer.pas
 │   ├── Chart4D.Tooltip.pas      Hit-testing and the hover tooltip (4.11)
 │   ├── Chart4D.Hover.pas        Hover state shared by both controls (4.11)
@@ -94,7 +95,7 @@ multiplied by `TChartStyle.ScaleFactor` when rendering.
 | Baseline at value 0 | $FF333333, width 2 (drawn when 0 is inside the value range) |
 | Background | $FFFFFFFF |
 | Footer (source) | 16, $FF555555, bottom left; separator line $FF222222 width 1 above the footer area |
-| Tooltip | white box, border $FFCBCBCB width 1, text 16 $FF222222, 8 px padding; highlight circle radius 5 in the series color |
+| Tooltip | white box, border $FFCBCBCB width 1, text 16 $FF222222, 8 px padding; highlight circle radius 5 in the series color, or the hover border on a bar or wedge when one is set (see 4.35) |
 | Series line width | 3 |
 | Font | 'Helvetica'; on Windows 'Arial' (`{$IFDEF MSWINDOWS}`) |
 | Value labels | text `AxisFontSize`/`TextColor` (or the series color, `ValueLabelColor`), background box in `LabelBackgroundColor`, white by default (3 px padding), same convention as `TextLabel` annotations and segment labels (see 4.12, 4.29) |
@@ -104,8 +105,9 @@ multiplied by `TChartStyle.ScaleFactor` when rendering.
 | Donut inner radius | 0.6 &times; outer radius (see 4.24) |
 | Value label border | none (width 0); `ChartTextDark` when a width is set (see 4.35) |
 | Bar and wedge border | none (width 0); `ChartMarkBorder`, white, when a width is set (see 4.35) |
+| Hover border | none (width 0), so a hovered bar or wedge gets the highlight circle; `ChartTextDark` when a width is set (see 4.35) |
 
-The four rows above the two border rows are carried by `TChartStyle` fields: `ScatterPointRadius: Single` (4),
+The four rows above the three border rows are carried by `TChartStyle` fields: `ScatterPointRadius: Single` (4),
 `MinBubbleRadius: Single` (4), `MaxBubbleRadius: Single` (24), `DonutInnerRadiusFactor: Single` (0.6). See 4.3.
 
 Palette constants in `Chart4D.Style.pas`:
@@ -282,6 +284,8 @@ type
     ValueLabelBorderWidth: Single;      // 0 = no border, see 4.35
     MarkBorderColor: TAlphaColor;       // ChartMarkBorder, see 4.35
     MarkBorderWidth: Single;            // 0 = no border, see 4.35
+    HoverBorderColor: TAlphaColor;      // ChartTextDark, see 4.35
+    HoverBorderWidth: Single;           // 0 = highlight circle, see 4.35
     MinimumTextContrast: Double;       // 4.5, see 4.29
     ValueLabelMinimumContrast: Double; // 3, see 4.12
     Palette: TArray<TAlphaColor>;      // [] = DefaultPalette, see 4.30
@@ -944,6 +948,23 @@ type
     AnchorX: Single;         // pixel anchor of the data point / bar
     AnchorY: Single;
     Color: TAlphaColor;      // resolved series color
+    Shape: TChartMarkShape;  // Point, Bar or Wedge: the mark the point is drawn as (4.35)
+    Bounds: TRectF;          // the bar, when Shape = Bar
+    Sector: TChartSector;    // the wedge, when Shape = Wedge
+  end;
+
+  TChartMarkShape = (Point, Bar, Wedge);
+
+  TChartSector = record
+    Center: TPointF;
+    InnerRadius: Single;     // 0 for a Pie wedge
+    OuterRadius: Single;
+    StartAngle: Single;      // degrees, clockwise from 3 o'clock
+    SweepAngle: Single;      // degrees
+    class function Create(const Center: TPointF; const InnerRadius, OuterRadius, StartAngle,
+                          SweepAngle: Single): TChartSector; static;
+    function IsRing: Boolean;        // InnerRadius > 0
+    function IsFullCircle: Boolean;  // SweepAngle = 360
   end;
 
   TChartHitTarget = record
@@ -966,7 +987,10 @@ class procedure Render(const Plot: TChartPlot; const Canvas: IChartCanvas;
 The hit map contains one target per data point: circular targets (radius 12) for
 `Line`/`Area` points and dumbbell dots, rectangular targets for bars, grouped bars,
 stack segments and histogram bins. `Info.CategoryLabel` holds the category text (or
-the formatted X value for Line/Area); `Info.Color` the resolved series color.
+the formatted X value for Line/Area); `Info.Color` the resolved series color. The hit map
+sets `Info.Shape` from the kind of target: `Bar` with `Info.Bounds` for every rectangular
+target, `Wedge` with `Info.Sector` for every sector target, and `Point` for the circular
+ones, so the overlay can outline the hovered mark (4.35).
 
 `Chart4D.Tooltip.pas`:
 
@@ -1006,7 +1030,9 @@ specified in 4.23, the section that introduces sectors, rather than here.
 
 `FindTarget` returns the target whose center/rect is closest to `(X, Y)` among those
 containing the point (circular: distance <= radius; rect: point inside). `Draw`
-renders a highlight circle (radius 5, `Info.Color`) at the anchor and a tooltip box
+renders a highlight circle (radius 5, `Info.Color`) at the anchor, or, when the style's
+`HoverBorderWidth` is above 0 and `Info.Shape` is `Bar` or `Wedge`, the hover border
+along that mark's outline instead (4.35), and then a tooltip box on top of it
 per the section 3 style: text `'<SeriesName>'` on the first line (omitted when the
 series has no name) and `'<CategoryLabel>: <formatted Value>'` on the second. When the
 category label is empty or only whitespace the box has one line,
@@ -1681,7 +1707,9 @@ target never carries stray sector data. One sector target per wedge: `Center`, `
 (Values[i] / Total) * 100` with `Info.HasPercentage := True` (4.33), `Info.Color :=
 CategoryColor(i)`, and `Info.AnchorX`/`AnchorY` set to the same mid-angle,
 `(InnerRadius + OuterRadius) / 2`-from-center point used for the segment label, so
-`TChartTooltip.Draw`'s existing highlight-circle code (4.11) needs no change.
+`TChartTooltip.Draw`'s existing highlight-circle code (4.11) needs no change. The hit map
+also hands the wedge to `Info.Sector`, with `Info.Shape = Wedge`, for the hover border of
+4.35.
 
 `TChartTooltip`'s private `TargetContainsPoint` (4.11) has a sector branch, checked
 before the circular/rectangular ones: when `Target.IsSector`, compute `Distance
@@ -2308,8 +2336,9 @@ controls reach them through `Plot.YAxis` and `Plot.XAxis`.
 
 ### 4.35 Borders
 
-`TChartStyle` carries two borders, each a color and a width in pixels at the reference
-size, multiplied by `ScaleFactor` like `GridLineWidth`:
+`TChartStyle` carries two borders that the render draws, each a color and a width in pixels
+at the reference size, multiplied by `ScaleFactor` like `GridLineWidth`, and a third that
+only the hover overlay draws (**Hover border** below):
 
 - `ValueLabelBorderColor` (default `ChartTextDark`) and `ValueLabelBorderWidth` (default 0),
   around the box behind every value label (4.12) and every pie or donut segment label (4.29),
@@ -2348,6 +2377,29 @@ next wedge cannot cover the half of a stroke that lies over it. A single wedge t
 the whole circle has no radial edge to stroke; only its outer circle is stroked, and on a
 donut its inner circle as well.
 
+**Shared outlines.** `Chart4D.Borders.pas` holds `TChartBorderEdges`, `TChartBorderPainter`
+(`DrawInside` for a rectangle, `DrawSectorOutline` for a wedge) and `TChartSectorOutline`,
+which turns a `TChartSector` (4.11) into the vertices a wedge is filled and stroked through.
+The renderer draws the mark border with them and the hover overlay the hover border, so both
+follow one outline. The unit is part of `Chart4D_R.dpk`/`.dproj`.
+
+**Hover border.** `HoverBorderColor` (default `ChartTextDark`) and `HoverBorderWidth`
+(default 0), scaled like the other widths, are drawn by `TChartTooltip.Draw` (4.11) on the
+overlay, never into the render. With a width of 0 every hovered point gets the highlight
+circle, exactly as before the fields existed. Above 0, a hovered point whose `Info.Shape` is
+`Bar` (a `Bar`, `GroupedBar` or `Range` bar, a `StackedBar` segment, a `Histogram` bin) or
+`Wedge` (a `Pie` or `Donut` wedge) gets a border along its own outline instead of the circle;
+every other kind keeps the circle. The fill keeps its color. A bar takes the border inside
+`Info.Bounds` as four strips, a stacked segment along all four of its own edges, so on a
+seam it covers the segment's half of the shared strip and a full border more; a wedge takes
+it as a stroke centred on the outline of `Info.Sector`, with the full-circle rule above. The
+hover border lies over the mark border of that mark and covers it when it is at least as
+wide. A bar whose `MarkBorderWidth` is wider first has that border painted in `Info.Color`,
+so only the hover border shows; a wedge's wider mark border keeps showing on both sides of
+the thinner hover stroke, since painting it away would paint over the neighbouring wedges.
+The tooltip box is drawn after the border, on top of it. Moving to another point or leaving
+the chart repaints the cached render, which brings the mark border back.
+
 ## 5. Tests (Tests\, DUnitX)
 
 Console project `Chart4D.Tests.dpr` + `build.bat` (dcc32; the RAD Studio location is
@@ -2375,7 +2427,7 @@ read from the `BDS` environment variable, defaulting to
   hover targets report, and every bar of each series of a grouped bar, with no
   `DefaultPalette` color left (4.30).
 - `Chart4D.Style.Tests.pas`: `TChartStyle.Default` values per section 3, `LabelBackgroundColor`,
-  the border widths of 0 with their colors (4.35) and an empty `Palette` among them; and `TChartColors` (4.3): an opaque color blends to itself and a transparent
+  the border widths of 0 with their colors, the hover border included (4.35) and an empty `Palette` among them; and `TChartColors` (4.3): an opaque color blends to itself and a transparent
   one to what is under it, half-transparent white over black is mid grey, black against
   white contrasts 21 to 1 either way round, and `ReadableTextColor` gives white on dark red
   and keeps the dark text on orange; with a minimum text contrast, 1 never switches on any
@@ -2604,6 +2656,19 @@ read from the `BDS` environment variable, defaulting to
   one strip at zero. Every pie and donut wedge is outlined with the border color at the
   scaled width through its own vertices, after the last wedge is filled; a single full pie
   wedge strokes only its circle, and a single full donut wedge both rings.
+
+- `Chart4D.HoverBorders.Tests.pas`: the hover border of 4.35, through a `TChartView` and a
+  `TRecordingCanvas` for the overlay. With `HoverBorderWidth` 0 a hovered bar or wedge gets
+  the highlight circle and no border. Above 0, a hovered bar of a bar, grouped bar, histogram
+  and range chart takes four strips of the scaled width inside its bounds and no circle, and
+  the tooltip box is drawn after them; a hovered stacked segment takes four strips inside
+  its own bounds, none in the other segment; a hovered pie or donut wedge is stroked once in
+  the hover color at the scaled width through the vertices it was filled with, and a full
+  donut wedge on both rings, without a circle. A hover border thinner than the mark border
+  first paints that bar's mark border in the bar's color, inside that bar only; one at least
+  as wide draws only itself. A hovered line point keeps the circle. The render is the same
+  call for call with and without a hover border, and the hit map gives a bar, a wedge and a
+  line point the shape, bounds and sector they were drawn with.
 
 - `Chart4D.Catalog.Tests.pas`: for the shared demo catalogue
   (`Examples\Common\Chart4DDemo.Catalog.pas`, 7), the numbers and names parsed back out of
