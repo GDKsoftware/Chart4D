@@ -2968,7 +2968,7 @@ end;
 
 function TChartSeriesRenderer.ContinuousPointLabel(const XValue: Double): string;
 begin
-  Result := TAxisScale.FormatValue(XValue, FPlot.XAxis.UseThousandSeparator, FPlot.XAxis.Decimals);
+  Result := TAxisScale.FormatAxisValue(XValue, FPlot.XAxis);
 end;
 
 function TChartSeriesRenderer.AcrossSeriesDirection: TPointF;
@@ -5553,8 +5553,8 @@ end;
 
 function TChartRenderJob.ValueLabelText(const Value: Double): string;
 begin
-  Result := TAxisScale.FormatValue(Value, FPlot.YAxis.UseThousandSeparator, FPlot.YAxis.Decimals) +
-            FPlot.YAxis.LabelSuffix;
+  const FormattedValue = TAxisScale.FormatAxisValue(Value, FPlot.YAxis);
+  Result := Format('%s%s', [FormattedValue, FPlot.YAxis.LabelSuffix]);
 end;
 
 /// <summary>

@@ -259,8 +259,9 @@ formats gets exactly that many, padded where the value has fewer: break labels, 
 labels and the tooltip. `0` rounds to whole numbers. Percentages, on the proportions axis
 and on pie and donut segments, stay whole until you set it, and then follow it too.
 
-A tooltip formats its value with the value axis' `Decimals`, `UseThousandSeparator` and
-`LocaleName`, so it reads as the same number the axis beside it shows.
+Tooltips and value labels format their values with the value axis' `Decimals`,
+`UseThousandSeparator` and `LocaleName`, so they read as the same number the axis beside
+them shows.
 
 A category label that will not fit beside its neighbour is dropped, so a crowded axis
 thins itself out instead of printing on top of itself. `CategoryLabelLayout` set to
