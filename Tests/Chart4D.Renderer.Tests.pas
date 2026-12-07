@@ -251,6 +251,9 @@ type
     procedure Render_Layout_HoldsTheSameDataPointsAsTheHitMap;
 
     [Test]
+    procedure Render_LineChartXAxisLocaleName_PointLabelUsesThatLocale;
+
+    [Test]
     procedure Render_LayoutOfAPlotWithoutSeries_IsEmpty;
 
     [Test]
@@ -2184,6 +2187,26 @@ begin
       Assert.IsTrue(PlotArea.Contains(AnchorPoint),
         Format('The bar of %s must be anchored inside the plot area', [DataPoint.Info.CategoryLabel]));
     end;
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartRendererTests.Render_LineChartXAxisLocaleName_PointLabelUsesThatLocale;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.Line;
+    Plot.AddLineSeries('Only', [1.5, 2.5], [10, 20]);
+
+    var AxisOptions := Plot.XAxis;
+    AxisOptions.LocaleName := 'nl-NL';
+    Plot.XAxis := AxisOptions;
+
+    var HitMap: TArray<TChartHitTarget>;
+    TChartRenderer.Render(Plot, FCanvas, 640, 450, HitMap);
+
+    Assert.AreEqual('1,5', HitMap[0].Info.CategoryLabel);
   finally
     Plot.Free;
   end;

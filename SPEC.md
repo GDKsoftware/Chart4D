@@ -1118,10 +1118,10 @@ grouping exists only to decide which points are candidates; it does not read or 
   or two points per group, deterministically.
 
 **Placement**, at the reference scale (distances scaled by `ScaleFactor`), text formatted
-as `TAxisScale.FormatValue(Value, YAxis.UseThousandSeparator, YAxis.Decimals) +
-YAxis.LabelSuffix` (the suffix always appended, unlike axis break labels, since each value
-label stands alone; `YAxis.Decimals` per 4.27). A label's box sits beside the point it
-labels, never on it: its near edge lies `ValueLabelDistance` px from the point, in a
+as `TAxisScale.FormatAxisValue(Value, YAxis) + YAxis.LabelSuffix` (the suffix always
+appended, unlike axis break labels, since each value label stands alone; `YAxis.Decimals`
+per 4.27, `YAxis.LocaleName` per 4.14). A label's box sits beside the point it labels,
+never on it: its near edge lies `ValueLabelDistance` px from the point, in a
 direction along one of the axes. `TChartPlot` carries `property ValueLabelDistance:
 Integer`, default `DefaultValueLabelDistance` (4, in `Chart4D.Consts`), in pixels at the
 reference scale; the name follows DevExpress' `LineLength`, TeeChart's `ArrowLength` and
@@ -1281,9 +1281,10 @@ the fixed English invariant formatting (`.` decimal, `,` thousands) until a call
 in; this is deliberate, so test output stays reproducible.
 A caller who wants Dutch or German output sets, for example, `Plot.YAxis.LocaleName :=
 'nl-NL'`, which affects axis break labels (`BuildLabels`) and, when the hosting control
-threads it through to `TChartTooltip.Draw`, the tooltip's value text too. `XAxis.LocaleName`
-and `YAxis.LocaleName` are independent; a chart may show an invariant value axis and a
-localized date axis (4.16), or vice versa. `LocaleName` picks the separators, `Decimals`
+threads it through to `TChartTooltip.Draw`, the tooltip's value text too, and value labels
+(4.12). `XAxis.LocaleName` also formats the continuous-X point label in a tooltip's
+category line. The two axes' locales are independent; a chart may show an invariant value
+axis and a localized date axis (4.16), or vice versa. `LocaleName` picks the separators, `Decimals`
 (4.27) picks how many decimals follow them; the two are set and applied independently.
 
 ### 4.15 Logarithmic value axis
@@ -1925,7 +1926,8 @@ it changes:
   `TChartView.DrawOverlay` fills from `Plot.YAxis.Decimals` (4.11), alongside that axis'
   `LocaleName` and `UseThousandSeparator`, so the tooltip and the value axis format a
   value identically.
-- The continuous-X point label in a tooltip's category line, through `XAxis.Decimals`.
+- The continuous-X point label in a tooltip's category line, through `XAxis.Decimals`,
+  alongside that axis' `LocaleName` and `UseThousandSeparator`.
 
 Percentages are the one exception, since a percentage carries its own precision rather
 than the value's. `TAxisScale.FormatPercentage(Proportion, Options)` multiplies

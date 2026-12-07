@@ -115,6 +115,9 @@ type
     procedure ValueLabels_YAxisDecimals_LabelsCarryThatManyDecimals;
 
     [Test]
+    procedure ValueLabels_YAxisLocaleName_LabelsUseThatLocaleAndKeepTheSuffix;
+
+    [Test]
     procedure ValueLabels_StyleLabelBackgroundColor_FillsEveryValueLabelBox;
 
     [Test]
@@ -958,6 +961,30 @@ begin
 
     Assert.AreEqual(1, CountOfValueLabelText('10.50'));
     Assert.AreEqual(1, CountOfValueLabelText('20.00'));
+  finally
+    Plot.Free;
+  end;
+end;
+
+procedure TChartValueLabelsTests.ValueLabels_YAxisLocaleName_LabelsUseThatLocaleAndKeepTheSuffix;
+begin
+  const Plot = TChartPlot.Create;
+  try
+    Plot.Kind := TChartKind.Bar;
+    Plot.Categories := ['A', 'B'];
+    Plot.AddSeries('Only', [1234.5, 20]);
+    Plot.ValueLabels := TValueLabelMode.All;
+
+    var AxisOptions := Plot.YAxis;
+    AxisOptions.LocaleName           := 'nl-NL';
+    AxisOptions.UseThousandSeparator := True;
+    AxisOptions.LabelSuffix          := '%';
+    Plot.YAxis := AxisOptions;
+
+    TChartRenderer.Render(Plot, FCanvas, 640, 450);
+
+    Assert.AreEqual(1, CountOfValueLabelText('1.234,5%'));
+    Assert.AreEqual(1, CountOfValueLabelText('20%'));
   finally
     Plot.Free;
   end;
