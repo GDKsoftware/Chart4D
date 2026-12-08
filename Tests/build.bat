@@ -33,14 +33,14 @@ echo Building %PROJECT% for %TARGET_PLATFORM%...
   -AGenerics.Collections=System.Generics.Collections;Generics.Defaults=System.Generics.Defaults;WinTypes=Winapi.Windows;WinProcs=Winapi.Windows;DbiTypes=BDE;DbiProcs=BDE;DbiErrs=BDE ^
   -DDEBUG;CI ^
   -E%OUTPUT_DIR% ^
-  -I"%BDS%\lib\%TARGET_PLATFORM%\debug";..\Source;..\Examples\Common;"%BDS%\source\DunitX";"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
+  -I"%BDS%\lib\%TARGET_PLATFORM%\debug";..\Source;..\Source\VCL;..\Examples\Common;"%BDS%\source\DunitX";"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
   -LE"%BDSCOMMONDIR%\Bpl" ^
   -LN"%BDSCOMMONDIR%\Dcp" ^
   -NU%OUTPUT_DIR% ^
   -NSSystem.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;System;Xml;Data;Datasnap;Web;Soap;Winapi; ^
-  -O..\Source;..\Examples\Common;"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
-  -R..\Source;..\Examples\Common;"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
-  -U"%BDS%\lib\%TARGET_PLATFORM%\debug";..\Source;..\Examples\Common;"%BDS%\source\DunitX";"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
+  -O..\Source;..\Source\VCL;..\Examples\Common;"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
+  -R..\Source;..\Source\VCL;..\Examples\Common;"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
+  -U"%BDS%\lib\%TARGET_PLATFORM%\debug";..\Source;..\Source\VCL;..\Examples\Common;"%BDS%\source\DunitX";"%BDS%\lib\%TARGET_PLATFORM%\release";"%BDSUSERDIR%\Imports";"%BDSUSERDIR%\Imports\%TARGET_PLATFORM%";"%BDS%\Imports";"%BDSCOMMONDIR%\Dcp";"%BDS%\include" ^
   -V ^
   -VN ^
   -NB"%BDSCOMMONDIR%\Dcp" ^

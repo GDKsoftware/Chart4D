@@ -905,12 +905,17 @@ type
   protected
     FPlot: TChartPlot;
     FCanvas: IChartCanvas;
+    FPartCanvas: IChartPartCanvas;
     FStyle: TChartStyle;
     FGeometry: TChartGeometry;
     FHitMap: TChartHitMap;
     FArrows: TChartArrowPainter;
     FLabelClampBounds: TRectF;
 
+    /// <summary>Starts <c>Part</c> on a canvas that groups its drawing; does nothing on another.</summary>
+    procedure BeginPart(const Part: TChartPart);
+    /// <summary>Ends the part <c>BeginPart</c> started.</summary>
+    procedure EndPart;
     /// <summary>The category label of <c>Index</c>, as a hit target reports it.</summary>
     function CategoryLabel(const Index: Integer): string;
     /// <summary>
@@ -1216,6 +1221,7 @@ type
   private
     FPlot: TChartPlot;
     FCanvas: IChartCanvas;
+    FPartCanvas: IChartPartCanvas;
     FWidth: Single;
     FHeight: Single;
     FStyle: TChartStyle;
@@ -1268,6 +1274,12 @@ type
     function ComputeXDataRange: TValueRange;
 
     procedure PerformLayout;
+    procedure DrawBackground;
+    procedure DrawInPart(const Part: TChartPart; const Draw: TProc);
+    procedure BeginPart(const Part: TChartPart);
+    procedure EndPart;
+    function ValueAxisPart: TChartPart;
+    function CategoryAxisPart: TChartPart;
     function DrawTitleAndSubtitle(const ContentRect: TRectF): Single;
     function DrawTitle(const X, Y, MaxWidth: Single): Single;
     function DrawSubtitle(const X, Y, MaxWidth: Single): Single;
@@ -2957,11 +2969,24 @@ begin
   inherited Create;
   FPlot := Context.Plot;
   FCanvas := Context.Canvas;
+  Supports(FCanvas, IChartPartCanvas, FPartCanvas);
   FStyle := Context.Style;
   FGeometry := Context.Geometry;
   FHitMap := Context.HitMap;
   FArrows := Context.Arrows;
   FLabelClampBounds := Context.LabelClampBounds;
+end;
+
+procedure TChartSeriesRenderer.BeginPart(const Part: TChartPart);
+begin
+  if Assigned(FPartCanvas) then
+    FPartCanvas.BeginPart(Part);
+end;
+
+procedure TChartSeriesRenderer.EndPart;
+begin
+  if Assigned(FPartCanvas) then
+    FPartCanvas.EndPart;
 end;
 
 class function TChartSeriesRenderer.CreateFor(const Context: TChartDrawContext): TChartSeriesRenderer;
@@ -3885,10 +3910,18 @@ begin
 
   const HasSegmentLabels = (FPlot.SegmentLabels <> TSegmentLabelMode.None);
   if HasSegmentLabels then
+  begin
+    BeginPart(TChartPart.SegmentLabels);
     DrawLabels(Wedges, Frame);
+    EndPart;
+  end;
 
   if Frame.IsDonut then
+  begin
+    BeginPart(TChartPart.DonutCenter);
     DrawCenterText(Frame.Center);
+    EndPart;
+  end;
 end;
 
 function TCircularSeriesRenderer.BuildWedges(const Values: TArray<Double>; const Total: Double): TArray<TPieWedge>;
@@ -4353,6 +4386,7 @@ begin
 
   FPlot := Plot;
   FCanvas := Canvas;
+  Supports(FCanvas, IChartPartCanvas, FPartCanvas);
   FWidth := Width;
   FHeight := Height;
   FStyle := BuildScaledStyle(Plot.Style);
@@ -4386,7 +4420,7 @@ begin
   const HasNoSeries = (FPlot.Series.Count = 0);
   if HasNoSeries then
   begin
-    FCanvas.FillBackground(FWidth, FHeight, FStyle.BackgroundColor);
+    DrawInPart(TChartPart.Background, DrawBackground);
     Exit;
   end;
 
@@ -4405,9 +4439,9 @@ begin
     PerformLayout;
     BuildGeometry;
     BuildSeriesRenderer;
-    DrawSeries;
-    DrawAnnotations;
-    DrawFooter;
+    DrawInPart(TChartPart.Plot, DrawSeries);
+    DrawInPart(TChartPart.Annotations, DrawAnnotations);
+    DrawInPart(TChartPart.Source, DrawFooter);
     Exit;
   end;
 
@@ -4417,12 +4451,12 @@ begin
   BuildGeometry;
   BuildSeriesRenderer;
   DrawAxisLabels;
-  DrawRangeOverlays;
+  DrawInPart(TChartPart.RangeOverlays, DrawRangeOverlays);
   DrawGrid;
-  DrawSeries;
-  DrawValueLabels;
-  DrawAnnotations;
-  DrawFooter;
+  DrawInPart(TChartPart.Plot, DrawSeries);
+  DrawInPart(TChartPart.ValueLabels, DrawValueLabels);
+  DrawInPart(TChartPart.Annotations, DrawAnnotations);
+  DrawInPart(TChartPart.Source, DrawFooter);
 end;
 
 function TChartRenderJob.BuildScaledStyle(const Style: TChartStyle): TChartStyle;
@@ -4681,7 +4715,7 @@ end;
 
 procedure TChartRenderJob.PerformLayout;
 begin
-  FCanvas.FillBackground(FWidth, FHeight, FStyle.BackgroundColor);
+  DrawInPart(TChartPart.Background, DrawBackground);
 
   var ContentRect := MarginBounds;
   ContentRect.Top := DrawTitleAndSubtitle(ContentRect);
@@ -4694,7 +4728,11 @@ begin
                             (FPlot.LegendForSingleItem and (Length(LegendItems) = 1)));
     const ShowLegend = ((FPlot.LegendPosition <> TLegendPosition.None) and HasEnoughItems);
     if ShowLegend then
+    begin
+      BeginPart(TChartPart.Legend);
       ContentRect := LegendEngine.ApplyLayout(ContentRect, LegendItems);
+      EndPart;
+    end;
   finally
     LegendEngine.Free;
   end;
@@ -4702,6 +4740,48 @@ begin
   FPlotFrame := ComputePlotBounds(ContentRect);
   FitValueAxisToPlotFrame(ContentRect);
   FPlotBounds := InsetForLineEndLabels(FPlotFrame);
+end;
+
+procedure TChartRenderJob.DrawBackground;
+begin
+  FCanvas.FillBackground(FWidth, FHeight, FStyle.BackgroundColor);
+end;
+
+procedure TChartRenderJob.DrawInPart(const Part: TChartPart; const Draw: TProc);
+begin
+  BeginPart(Part);
+  Draw;
+  EndPart;
+end;
+
+procedure TChartRenderJob.BeginPart(const Part: TChartPart);
+begin
+  if Assigned(FPartCanvas) then
+    FPartCanvas.BeginPart(Part);
+end;
+
+procedure TChartRenderJob.EndPart;
+begin
+  if Assigned(FPartCanvas) then
+    FPartCanvas.EndPart;
+end;
+
+function TChartRenderJob.ValueAxisPart: TChartPart;
+begin
+  const IsHorizontal = (FPlot.Orientation = TChartOrientation.Horizontal);
+  if IsHorizontal then
+    Exit(TChartPart.AxisX);
+
+  Result := TChartPart.AxisY;
+end;
+
+function TChartRenderJob.CategoryAxisPart: TChartPart;
+begin
+  const IsHorizontal = (FPlot.Orientation = TChartOrientation.Horizontal);
+  if IsHorizontal then
+    Exit(TChartPart.AxisY);
+
+  Result := TChartPart.AxisX;
 end;
 
 function TChartRenderJob.DrawTitleAndSubtitle(const ContentRect: TRectF): Single;
@@ -4722,14 +4802,18 @@ end;
 function TChartRenderJob.DrawTitle(const X, Y, MaxWidth: Single): Single;
 begin
   const TextStyle = TChartTextStyle.Create(FStyle.FontName, FStyle.TitleFontSize, True, FStyle.TitleColor);
+  BeginPart(TChartPart.Title);
   Result := DrawWrappedTextBlock(X, Y, MaxWidth, FPlot.Title, TextStyle, FPlot.TitleAlignment);
+  EndPart;
 end;
 
 function TChartRenderJob.DrawSubtitle(const X, Y, MaxWidth: Single): Single;
 begin
   const Margin = 9 * FStyle.ScaleFactor;
   const TextStyle = TChartTextStyle.Create(FStyle.FontName, FStyle.SubtitleFontSize, False, FStyle.TextColor);
+  BeginPart(TChartPart.Subtitle);
   const TextTop = DrawWrappedTextBlock(X, Y + Margin, MaxWidth, FPlot.Subtitle, TextStyle, FPlot.SubtitleAlignment);
+  EndPart;
   Result := TextTop + Margin;
 end;
 
@@ -5194,8 +5278,8 @@ end;
 
 procedure TChartRenderJob.DrawAxisLabels;
 begin
-  DrawValueAxisLabels;
-  DrawCategoryAxisLabels;
+  DrawInPart(ValueAxisPart, DrawValueAxisLabels);
+  DrawInPart(CategoryAxisPart, DrawCategoryAxisLabels);
 end;
 
 /// <summary>
@@ -5535,9 +5619,9 @@ end;
 procedure TChartRenderJob.DrawGrid;
 begin
   if FStyle.ShowGridlines then
-    DrawGridlines;
+    DrawInPart(TChartPart.Grid, DrawGridlines);
   if FStyle.ShowBaseline then
-    DrawBaseline;
+    DrawInPart(TChartPart.Baseline, DrawBaseline);
 end;
 
 procedure TChartRenderJob.DrawGridlines;

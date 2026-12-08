@@ -304,6 +304,18 @@ type
                         const Width: Integer = DefaultExportWidth;
                         const Height: Integer = DefaultExportHeight);
 
+    /// <summary>
+    /// Renders the current plot as an SVG document of <c>Width</c> x <c>Height</c> pixels and
+    /// saves it at <c>FilePath</c>, through <c>TChartSvgExport</c>: sharp at any size, with
+    /// selectable text, a title and description for screen readers, and the tooltip text of
+    /// every data point. Follows <c>ShowTooltips</c> and <c>TooltipFormat</c>, and fires
+    /// <c>OnTooltipText</c> per data point and <c>OnAfterRender</c> once.
+    /// </summary>
+    /// <exception cref="EChart4DException">Raised when the plot has no series to export.</exception>
+    procedure SaveToSvg(const FilePath: string;
+                        const Width: Integer = DefaultExportWidth;
+                        const Height: Integer = DefaultExportHeight);
+
     /// <summary>The owned chart data and configuration.</summary>
     property Plot: TChartPlot read FPlot;
   published
@@ -400,6 +412,9 @@ type
   end;
 
 implementation
+
+uses
+  Chart4D.Svg;
 
 { TGdiPlusChartCanvas }
 
@@ -1057,6 +1072,22 @@ begin
     TChart4DPng.Save(Bitmap, FilePath);
   finally
     Bitmap.Free;
+  end;
+end;
+
+procedure TChart4D.SaveToSvg(const FilePath: string;
+                             const Width: Integer = DefaultExportWidth;
+                             const Height: Integer = DefaultExportHeight);
+begin
+  const SvgExport = TChartSvgExport.Create(FPlot);
+  try
+    SvgExport.ShowTooltips := ShowTooltips;
+    SvgExport.TooltipFormat := TooltipFormat;
+    SvgExport.OnTooltipText := ViewTooltipText;
+    SvgExport.OnAfterRender := ViewAfterRender;
+    SvgExport.SaveToFile(FilePath, Width, Height);
+  finally
+    SvgExport.Free;
   end;
 end;
 

@@ -35,24 +35,34 @@ object MainForm: TMainForm
       Text = 'Export PNG'
       OnClick = ButtonExportPngClick
     end
+    object ButtonExportSvg: TButton
+      Position.X = 432.000000000000000000
+      Position.Y = 8.000000000000000000
+      Size.Width = 120.000000000000000000
+      Size.Height = 30.000000000000000000
+      Size.PlatformDefault = False
+      TabOrder = 2
+      Text = 'Export SVG'
+      OnClick = ButtonExportSvgClick
+    end
     object CheckBoxLegendForSingleItem: TCheckBox
-      Position.X = 440.000000000000000000
+      Position.X = 568.000000000000000000
       Position.Y = 13.000000000000000000
       Size.Width = 180.000000000000000000
       Size.Height = 19.000000000000000000
       Size.PlatformDefault = False
-      TabOrder = 2
+      TabOrder = 3
       Text = 'Legend for one entry'
       OnChange = CheckBoxLegendForSingleItemChange
     end
     object ComboBoxTitleAlignment: TComboBox
       ItemIndex = 0
-      Position.X = 632.000000000000000000
+      Position.X = 760.000000000000000000
       Position.Y = 8.000000000000000000
       Size.Width = 140.000000000000000000
       Size.Height = 30.000000000000000000
       Size.PlatformDefault = False
-      TabOrder = 3
+      TabOrder = 4
       OnChange = ComboBoxTitleAlignmentChange
       object ListBoxItemTitleLeft: TListBoxItem
         IsSelected = True
@@ -70,12 +80,12 @@ object MainForm: TMainForm
     end
     object ComboBoxSubtitleAlignment: TComboBox
       ItemIndex = 0
-      Position.X = 780.000000000000000000
+      Position.X = 908.000000000000000000
       Position.Y = 8.000000000000000000
       Size.Width = 160.000000000000000000
       Size.Height = 30.000000000000000000
       Size.PlatformDefault = False
-      TabOrder = 4
+      TabOrder = 5
       OnChange = ComboBoxSubtitleAlignmentChange
       object ListBoxItemSubtitleLeft: TListBoxItem
         IsSelected = True
@@ -157,6 +167,13 @@ object MainForm: TMainForm
     FileName = 'chart4d-export.png'
     Filter = 'PNG image (*.png)|*.png'
     Left = 440
+    Top = 120
+  end
+  object SaveDialogSvg: TSaveDialog
+    DefaultExt = 'svg'
+    FileName = 'chart4d-export.svg'
+    Filter = 'SVG image (*.svg)|*.svg'
+    Left = 520
     Top = 120
   end
 end

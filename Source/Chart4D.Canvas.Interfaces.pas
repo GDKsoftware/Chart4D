@@ -106,6 +106,20 @@ type
   end;
 
   /// <summary>
+  /// An optional companion of <c>IChartCanvas</c> for a canvas that keeps the structure of
+  /// a chart, such as the SVG canvas. The renderer asks for it with <c>Supports</c> and
+  /// brackets the drawing of every part of the chart with <c>BeginPart</c> and
+  /// <c>EndPart</c>; parts can nest. A pixel canvas has no use for it and leaves it out.
+  /// </summary>
+  IChartPartCanvas = interface
+    ['{6C1F2A7E-4B8D-4E3A-9A51-2D7C0B8E5F14}']
+    /// <summary>Starts a part: everything drawn until the matching <c>EndPart</c> belongs to it.</summary>
+    procedure BeginPart(const Part: TChartPart);
+    /// <summary>Ends the part the last <c>BeginPart</c> started.</summary>
+    procedure EndPart;
+  end;
+
+  /// <summary>
   /// Turns an anchor point plus a measured text size into the top-left corner the text
   /// box has to be drawn at. The single source of truth for the alignment convention of
   /// <c>IChartCanvas.DrawText</c>, shared by every adapter and by the renderer's label
