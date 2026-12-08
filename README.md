@@ -333,7 +333,10 @@ end;
 The tooltip text takes the footer's size, `Style.CaptionFontSize`. Set
 `Style.TooltipFontSize` to give it a size of its own.
 
-By default the tooltip shows the series name and `category: value`. `TooltipFormat` sets
+By default the tooltip shows the series name and `category: value`. On a line, area or
+scatter chart the category is the point's X value, formatted like the X axis, and on a date
+axis it is the point's date, as precise as your data: `15 Mar 2024` for daily data on an
+axis labelled by month, `Mar 2024` for monthly data. `TooltipFormat` sets
 your own text, with `{Series}`, `{Category}`, `{Value}` and `{Percentage}`, and `\n` for a
 new line, so it also works from the Object Inspector:
 

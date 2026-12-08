@@ -419,6 +419,10 @@ type
                               const Mode: TAxisDateMode): TArray<Double>; static;
     class function FormatDateValue(const Value: Double; const Mode: TAxisDateMode;
                                    const LocaleName: string = ''): string; static;
+    class function PointDateMode(const XValues: TArray<Double>;
+                                 const AxisMode: TAxisDateMode): TAxisDateMode; static;
+    class function FormatDatePoint(const Value: Double; const Mode: TAxisDateMode;
+                                   const LocaleName: string = ''): string; static;
   end;
 
   TLinearMapper = record
@@ -1053,7 +1057,7 @@ type
     SeriesIndex: Integer;
     PointIndex: Integer;
     SeriesName: string;
-    CategoryLabel: string;   // category label, or formatted X value for Line/Area
+    CategoryLabel: string;   // category label, or formatted X value for Line/Area (a date, 4.16)
     Value: Double;
     HasPercentage: Boolean;  // a share of a total: pie/donut wedge, stack segment (4.33)
     Percentage: Double;      // that share in percent, e.g. 45.5; 0 without one
@@ -1099,7 +1103,8 @@ class procedure Render(const Plot: TChartPlot; const Canvas: IChartCanvas;
 The hit map contains one target per data point: circular targets (radius 12) for
 `Line`/`Area` points and dumbbell dots, rectangular targets for bars, grouped bars,
 stack segments and histogram bins. `Info.CategoryLabel` holds the category text (or
-the formatted X value for Line/Area); `Info.Color` the resolved series color. The hit map
+the formatted X value for Line/Area, which is the point's date on a date axis, 4.16);
+`Info.Color` the resolved series color. The hit map
 sets `Info.Shape` from the kind of target: `Bar` with `Info.Bounds` for every rectangular
 target, `Wedge` with `Info.Sector` for every sector target, and `Point` for the circular
 ones, so the overlay can outline the hovered mark (4.35).
@@ -1507,6 +1512,22 @@ formatting (4.5); the mode is never re-resolved from the break span, so labels a
 match the granularity the breaks were placed at.
 `UseThousandSeparator`/`LabelSuffix` are ignored. Manual `XAxis.Breaks`/
 `BreakLabels` still win entirely, exactly as they do for the numeric case.
+
+**Point labels.** The label of a single point, the `CategoryLabel` its hit target reports
+(4.11) and so the category line of the tooltip and its `{Category}` (4.33), is the point's
+own date on a date axis, never the number behind it. It goes through the same formatting
+and `XAxis.LocaleName` as the break labels, at the mode `PointDateMode(XValues, Mode)`
+returns for `Mode`, the axis' resolved mode, and `XValues`, the X values of every series:
+the finer of `Mode` and the coarsest calendar boundary every X value lies on (`Year` for
+1 January, `Quarter` for the first day of April, July or October, `Month` for the first
+day of any other month, and `Day` for any other day or a value with a time of day). So a
+point label is never coarser than the axis beside it, and never coarser than the data:
+daily data on a month axis reads `15 Mar 2024`, not `Mar 2024` for every day of March, and
+monthly data on a year axis reads `Mar 2024`. Highcharts picks its tooltip date format the
+same way, from the interval between the points rather than from the axis' tick unit.
+`FormatDatePoint(Value, Mode, LocaleName = '')` formats it exactly like `FormatDateValue`,
+except that `Day` is `'d MMM yyyy'`: a tooltip is read on its own, and an axis of months or
+longer does not say which year a day is in. Manual `BreakLabels` leave point labels alone.
 
 ### 4.17 Uncertainty and range bands
 

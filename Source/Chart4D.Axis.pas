@@ -185,6 +185,10 @@ type
   /// Computes "nice" axis breaks, formats axis values, and builds axis break labels.
   /// </summary>
   TAxisScale = class
+  private const
+    DayLabelPattern = 'd MMM';
+    DayPointPattern = 'd MMM yyyy';
+
   private
     class function NiceStep(const MinValue, MaxValue: Double; const TargetCount: Integer): Double; static;
     class function NiceStepFromRaw(const RawStep: Double): Double; static;
@@ -206,6 +210,9 @@ type
     class function QuarterBreaks(const MinValue, MaxValue: Double): TArray<Double>; static;
     class function YearBreaks(const MinValue, MaxValue: Double): TArray<Double>; static;
     class function SmallestCandidateAtLeast(const Candidates: TArray<Integer>; const Target: Double): Integer; static;
+    class function FormatDate(const Value: Double; const Mode: TAxisDateMode;
+                              const LocaleName, DayPattern: string): string; static;
+    class function CoarsestDateModeOf(const Value: Double): TAxisDateMode; static;
 
   public
     /// <summary>
@@ -331,6 +338,22 @@ type
     /// <c>Auto</c>), using the invariant convention when <c>LocaleName = ''</c>.
     /// </summary>
     class function FormatDateValue(const Value: Double; const Mode: TAxisDateMode;
+                                   const LocaleName: string = ''): string; static;
+
+    /// <summary>
+    /// The mode a single data point's own date is shown at: the finer of
+    /// <c>AxisMode</c>, already resolved, and the coarsest mode on whose calendar
+    /// boundaries every one of <c>XValues</c> lies. Daily data on a month axis gives
+    /// <c>Day</c>, monthly data on a year axis <c>Month</c>.
+    /// </summary>
+    class function PointDateMode(const XValues: TArray<Double>; const AxisMode: TAxisDateMode): TAxisDateMode; static;
+
+    /// <summary>
+    /// Formats a data point's date for the given, already-resolved <c>Mode</c>, exactly
+    /// like <c>FormatDateValue</c> except that <c>Day</c> also shows the year, since a
+    /// point's date is read on its own rather than along the axis.
+    /// </summary>
+    class function FormatDatePoint(const Value: Double; const Mode: TAxisDateMode;
                                    const LocaleName: string = ''): string; static;
   end;
 
@@ -858,17 +881,60 @@ end;
 class function TAxisScale.FormatDateValue(const Value: Double; const Mode: TAxisDateMode;
                                           const LocaleName: string = ''): string;
 begin
+  Result := FormatDate(Value, Mode, LocaleName, DayLabelPattern);
+end;
+
+class function TAxisScale.PointDateMode(const XValues: TArray<Double>; const AxisMode: TAxisDateMode): TAxisDateMode;
+begin
+  { TAxisDateMode lists the concrete modes from fine to coarse, so the finer of two is
+    the one with the lower ordinal. }
+  Result := AxisMode;
+  for var XValue in XValues do
+  begin
+    const ValueMode = CoarsestDateModeOf(XValue);
+    const IsFiner = (ValueMode < Result);
+    if IsFiner then
+      Result := ValueMode;
+  end;
+end;
+
+class function TAxisScale.FormatDatePoint(const Value: Double; const Mode: TAxisDateMode;
+                                          const LocaleName: string = ''): string;
+begin
+  Result := FormatDate(Value, Mode, LocaleName, DayPointPattern);
+end;
+
+class function TAxisScale.CoarsestDateModeOf(const Value: Double): TAxisDateMode;
+begin
+  const IsStartOfMonth = (Frac(Value) = 0) and (DayOf(Value) = 1);
+  if not IsStartOfMonth then
+    Exit(TAxisDateMode.Day);
+
+  const Month = MonthOf(Value);
+  const IsStartOfYear = (Month = 1);
+  const IsStartOfQuarter = ((Month - 1) mod 3 = 0);
+  if IsStartOfYear then
+    Result := TAxisDateMode.Year
+  else if IsStartOfQuarter then
+    Result := TAxisDateMode.Quarter
+  else
+    Result := TAxisDateMode.Month;
+end;
+
+class function TAxisScale.FormatDate(const Value: Double; const Mode: TAxisDateMode;
+                                     const LocaleName, DayPattern: string): string;
+begin
   var Settings := TFormatSettings.Invariant;
   if LocaleName <> '' then
     Settings := TFormatSettings.Create(LocaleName);
 
   case Mode of
-    TAxisDateMode.Day     : Result := FormatDateTime('d MMM', Value, Settings);
+    TAxisDateMode.Day     : Result := FormatDateTime(DayPattern, Value, Settings);
     TAxisDateMode.Month   : Result := FormatDateTime('MMM yyyy', Value, Settings);
     TAxisDateMode.Quarter : Result := Format('Q%d %d', [(MonthOf(Value) - 1) div 3 + 1, YearOf(Value)]);
     TAxisDateMode.Year    : Result := FormatDateTime('yyyy', Value, Settings);
   else
-    raise ENotSupportedException.CreateFmt('FormatDateValue requires a resolved date mode, got %d', [Ord(Mode)]);
+    raise ENotSupportedException.CreateFmt('Formatting a date requires a resolved date mode, got %d', [Ord(Mode)]);
   end;
 end;
 
