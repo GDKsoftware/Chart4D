@@ -16,7 +16,7 @@ scatter (with optional bubble sizing), pie and donut. One built-in visual style
 segments, arrows, reference lines, shaded range overlays) and uncertainty/range band
 series. Value labels with deterministic placement (4.12) and series highlighting (4.13).
 Legend control. Axis label formatting, including locale-aware formatting (4.14),
-logarithmic value axes (4.15) and date axes (4.16). PNG export
+logarithmic value axes (4.15) and date axes (4.16). PNG export, and SVG export (4.36),
 with publication finishing: left-aligned title/subtitle by default, footer with source text (left),
 a full-width separator line above the footer, and an optional logo (right). Default
 export size 640x450 pixels. Hover interaction on both controls: nearest data point
@@ -44,6 +44,11 @@ Chart4D/
 │   ├── Chart4D.Hover.pas        Hover state shared by both controls (4.11)
 │   ├── Chart4D.View.pas         TChartView: render validity, hover, overlay (4.25)
 │   ├── Chart4D.Preview.pas      TChartPreview: the design-time sample chart (4.26)
+│   ├── Chart4D.Svg.pas          TChartSvgExport: SVG export (4.36)
+│   ├── Chart4D.Svg.Canvas.pas   TSvgChartCanvas, the IChartCanvas that writes SVG (4.36)
+│   ├── Chart4D.Svg.TextMetrics.pas / .FontMetrics.pas   Text measuring without a font engine
+│   ├── Chart4D.Svg.Markup.pas / .Description.pas        SVG text rules, accessible text
+│   ├── Chart4D.Svg.Element.pas  TSvgElement, the element tree of the SVG canvas (4.36)
 │   ├── VCL/
 │   │   ├── Chart4D.VCL.pas      GDI+ canvas, TChartPainter, TChart4D control, PNG export
 │   │   └── Chart4D.VCL.Register.pas   Palette registration, design-time package only
@@ -70,7 +75,9 @@ Chart4D/
 │   ├── CoreCheck/               Console .dpr that uses every core unit (compile check)
 │   ├── VclCheck/                Renders and exports through the VCL adapter, plus tooltip,
 │   │                            the design-time preview and the DFM round trip (4.26)
-│   └── FmxCheck/                Same for FMX, plus series-pixel checks on the paint path
+│   ├── FmxCheck/                Same for FMX, plus series-pixel checks on the paint path
+│   ├── SvgExport/               Writes every catalogue example as SVG, RTL-only (4.36)
+│   └── SvgMetrics/              Generates Chart4D.Svg.FontMetrics.pas from GDI+ (4.36)
 ├── assets/                      Chart4D.ico and the mark, plus the .rc/.res that embeds it
 ├── docs/images/                 Rendered charts used by README.md
 ├── Build.bat                    Builds packages, tests, demos
@@ -553,6 +560,28 @@ the font they draw with. The renderer asks for it with `Supports` and uses the
 `MeasureText` height on a canvas without it, or when it returns 0, so an existing
 `IChartCanvas` implementation keeps working unchanged (4.8 uses it for the value axis).
 
+```pascal
+type
+  TChartPart = (Background, Title, Subtitle, Legend, AxisX, AxisY, RangeOverlays, Grid, Baseline, Plot,
+                SegmentLabels, DonutCenter, ValueLabels, Annotations, Source);   // Chart4D.Types
+
+  IChartPartCanvas = interface
+    ['{6C1F2A7E-4B8D-4E3A-9A51-2D7C0B8E5F14}']
+    procedure BeginPart(const Part: TChartPart);
+    procedure EndPart;
+  end;
+```
+
+A second optional companion, for a canvas that keeps the structure of a chart, as the SVG
+canvas does (4.36). The renderer asks for it with `Supports` once per render and brackets
+every part it draws, in this order: `Background`; `Title` and `Subtitle`; `Legend`; the value
+axis labels and the category axis labels, as `AxisY` and `AxisX` on a vertical chart and the
+other way round on a horizontal one (the parts name the screen axes); `RangeOverlays`; `Grid`
+(the gridlines) and `Baseline`; `Plot` (the series, which on a `Pie` or `Donut` holds
+`SegmentLabels` and `DonutCenter` as nested parts); `ValueLabels`; `Annotations`; and `Source`
+(the footer: separator, source text and logo). A plot without series draws only `Background`.
+A part that draws nothing is still bracketed. The pixel canvases do not implement it.
+
 ### 4.7 Chart4D.Plot.pas
 
 ```pascal
@@ -885,6 +914,9 @@ type
     procedure SaveToPng(const FilePath: string;
                         const Width: Integer = DefaultExportWidth;
                         const Height: Integer = DefaultExportHeight);
+    procedure SaveToSvg(const FilePath: string;
+                        const Width: Integer = DefaultExportWidth;
+                        const Height: Integer = DefaultExportHeight);   // see 4.36
     property Plot: TChartPlot read ...;   // owned
   published
     // Every property below mirrors the one of the same name on Plot, so the Object
@@ -978,6 +1010,9 @@ type
     procedure SaveToPng(const FilePath: string;
                         const Width: Integer = DefaultExportWidth;
                         const Height: Integer = DefaultExportHeight);
+    procedure SaveToSvg(const FilePath: string;
+                        const Width: Integer = DefaultExportWidth;
+                        const Height: Integer = DefaultExportHeight);   // see 4.36
     property Plot: TChartPlot read ...;
   published
     // The same mirrored plot settings as the VCL control (4.9), followed by the FMX
@@ -2503,6 +2538,207 @@ the thinner hover stroke, since painting it away would paint over the neighbouri
 The tooltip box is drawn after the border, on top of it. Moving to another point or leaving
 the chart repaints the cached render, which brings the mark border back.
 
+### 4.36 SVG export
+
+A chart can be written as SVG: sharp at any size, with selectable text, for a Delphi web
+application that puts charts in HTML. matplotlib and ECharts both offer the same next to their
+raster output, from one drawing back end with an SVG implementation of their canvas; Chart4D
+does it the same way, so every chart kind renders to SVG through the shared renderer.
+
+`Chart4D.Svg.pas`:
+
+```pascal
+type
+  TChartSvgExport = class
+  public
+    constructor Create(const Plot: TChartPlot);   // not owned; raises for nil
+    function ToSvg(const Width: Integer = DefaultExportWidth;
+                   const Height: Integer = DefaultExportHeight): string;
+    procedure SaveToStream(const Stream: TStream;
+                           const Width: Integer = DefaultExportWidth;
+                           const Height: Integer = DefaultExportHeight);
+    procedure SaveToFile(const FilePath: string;
+                         const Width: Integer = DefaultExportWidth;
+                         const Height: Integer = DefaultExportHeight);
+    property Description: string read ... write ...;      // '' = generated
+    property IdPrefix: string read ... write ...;         // '' = unique per export
+    property ShowTooltips: Boolean read ... write ...;    // default True
+    property TooltipFormat: string read ... write ...;    // see 4.33
+    property OnTooltipText: TChartTooltipTextEvent read ... write ...;   // see 4.33
+    property OnAfterRender: TChartRenderEvent read ... write ...;        // see 4.31
+    property TextMeasurer: ISvgTextMeasurer read ... write ...;          // nil = built-in Arial
+  end;
+```
+
+`Chart4D.Svg.TextMeasurer.Interfaces.pas` and `Chart4D.Svg.TextMetrics.pas`:
+
+```pascal
+type
+  ISvgTextMeasurer = interface
+    function Measure(const Text: string; const TextStyle: TChartTextStyle): TSizeF;
+    function Ascent(const TextStyle: TChartTextStyle): Single;
+    function MeasureInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+  end;
+
+  TSvgGlyphTable = record
+    Advances: TArray<Word>;
+    InkTops, InkBottoms: TArray<SmallInt>;   // down from the top of the line
+  end;
+
+  TSvgFontMetrics = record
+    FontName: string;
+    UnitsPerEm, Ascent, Descent, FirstCharacter, LastCharacter: Integer;
+    ExtraCharacters: TArray<Char>;
+    Regular, Bold: TSvgGlyphTable;           // FirstCharacter..LastCharacter, then the extras
+  end;
+
+  TSvgTableTextMeasurer = class(TInterfacedObject, ISvgTextMeasurer)
+  public
+    constructor Create(const Metrics: TSvgFontMetrics);   // raises on a table that does not fit
+  end;
+```
+
+Both `TChart4D` controls carry `SaveToSvg(FilePath, Width, Height)` next to `SaveToPng` (4.9,
+4.10). It passes the control's `ShowTooltips` and `TooltipFormat` to a `TChartSvgExport` and
+fires the control's `OnTooltipText` and `OnAfterRender` with the control as `Sender`.
+
+**Units.** All RTL-only and part of `Chart4D_R`:
+
+- `Chart4D.Svg.Canvas.pas`: `TSvgChartCanvas`, the `IChartCanvas`, `IChartTextInkMeasurer`
+  and `IChartPartCanvas` that writes SVG elements; `Markup` returns them in one `<g>`.
+- `Chart4D.Svg.Element.pas`: `TSvgElement`, the element tree the canvas builds and the rule by
+  which a group takes over its children's shared attributes.
+- `Chart4D.Svg.TextMeasurer.Interfaces.pas`: `ISvgTextMeasurer`.
+- `Chart4D.Svg.TextMetrics.pas`: `TSvgFontMetrics` and `TSvgTableTextMeasurer`, text
+  measuring from a font table.
+- `Chart4D.Svg.FontMetrics.pas`: `TSvgArialFontMetrics`, the built-in table, generated (see
+  below).
+- `Chart4D.Svg.Markup.pas`: `TSvgMarkup`, number, colour and escaping rules.
+- `Chart4D.Svg.Description.pas`: `TChartSvgDescription`, the accessible title and description.
+- `Chart4D.Svg.pas`: `TChartSvgExport`, the document around them.
+
+**Document.** `ToSvg` returns one `<svg>` element with `xmlns`, `xmlns:xlink`,
+`version="1.1"`, `width` and `height` in pixels and a `viewBox` of `0 0 Width Height`, for an
+HTML page; `SaveToStream` and `SaveToFile` write an XML declaration, that element and a line
+feed, as UTF-8 without a byte order mark. Children in order: `<title>`, `<desc>` and the drawing
+in one `<g class="chart4d-chart">` that sets the font family, `fill-rule="evenodd"` (the GDI+
+fill mode) and `xml:space="preserve"`. Both a plot without series and a width or
+height that is not positive raise `EChart4DException`.
+
+**Drawing.** `FillRect` and `FillBackground` become `<rect>` (normalised, so never a negative
+size), `FillCircle` `<circle>`, `FillPolygon` `<polygon>`, `DrawPolygon` an unfilled `<polygon>`
+with `stroke-linejoin="bevel"`, `DrawPolyline` an unfilled `<polyline>` with
+`stroke-miterlimit="10"` (the GDI+ default), `DrawLine` `<line>`, dashed as GDI+ dashes, 3 stroke
+widths on and 1 off. A colour is `#rrggbb` with `fill-opacity` or `stroke-opacity` when its alpha
+is below 255; a fully transparent colour writes no element. Numbers use the invariant
+convention, a dot and at most two decimals with trailing zeros removed (opacity three), and
+never `-0`. `DrawImage` embeds a PNG file as a `data:image/png;base64` URI in an `<image>`,
+placed by `TChartImageFit`; a missing file or one that is not a PNG draws nothing, as an image
+GDI+ cannot load draws nothing on the PNG path.
+
+**Text.** `DrawText` writes a `<text>` element. The horizontal alignment becomes `text-anchor`
+(`start`, `middle`, `end`), so centred and right-aligned text stays on its anchor in a browser
+font of another width. The vertical position is the baseline: the top of the box that
+`TChartTextAlign.ResolveOrigin` gives for the measured size, plus the font's ascent. That puts
+the text where GDI+ draws it; `dominant-baseline` would centre on a different line and is not
+honoured by every SVG renderer. `IChartCanvas` has no rotated text, so no label needs a
+`transform`. Trailing spaces are left out, as GDI+ leaves them out of the measured width.
+`font-size` and `font-weight="bold"` per element; `font-family` once on the drawing's group,
+from `Style.FontName`, and on an element only when its font differs. The family list is that
+font, then Arial and Helvetica, whose widths the built-in measurer uses, then `sans-serif`;
+a name with anything but letters, digits and hyphens is quoted.
+
+**Text measuring.** A server has no VCL or FMX to measure with, so the canvas measures through
+an `ISvgTextMeasurer`: `TextMeasurer` when the export has one, otherwise a
+`TSvgTableTextMeasurer` over `TSvgArialFontMetrics.Metrics`. A host implements the interface on
+a real font engine, or plugs in a table generated for its own font. `Measure` returns the box
+`IChartCanvas.MeasureText` returns, from the top of the line and one line high; `Ascent` places
+the baseline inside it; `MeasureInkHeight` returns the height of the glyphs, which the canvas
+hands on as `IChartTextInkMeasurer.MeasureTextInkHeight`, so the value axis of a low chart is
+spaced by ink as on the GDI+ and FMX canvases and labels the same breaks as the PNG (4.8); 0
+makes the renderer fall back to the line height. The measurer measures every text, whatever
+font name its style carries, so a host that plugs in another font sets `Style.FontName` to it
+as well.
+
+`TSvgTableTextMeasurer` reads, per weight and in font design units, the advance width and the
+top and bottom of the ink of every character from `FirstCharacter` to `LastCharacter` and of
+the extra characters. It follows the GDI+ canvas exactly: the width is the sum of the advances
+without trailing spaces, the height is ascent plus descent (without the line gap), an empty
+text measures 0 by 0, and GDI+ applies no kerning there either; the ink height runs from the
+highest glyph top to the lowest glyph bottom, 0 for a text without ink. A character before the
+table measures 0 and has no ink; one past it measures as an `n` (half an em, with the ink of a
+whole line, when the table has no `n`), an East Asian character and a surrogate pair as one em
+with the ink of a whole line. The constructor raises `EChart4DException` for a table without
+units per em or a range, or with a table whose length is not the number of characters it
+covers. The built-in Arial table (2048 units per em) holds the
+characters 32 to 383 (ASCII, Latin-1 and Latin Extended-A) and twelve more that charts often
+hold (en and em dash, curly quotes, bullet, ellipsis, per mille, euro sign, trade mark, minus
+sign); Helvetica, Liberation Sans and Arimo have the same widths. A browser that draws another
+font than the measured one can come out a little wider or narrower than the layout assumed.
+
+`Tools\SvgMetrics` generates such a table as a unit with one class whose `Metrics` returns a
+`TSvgFontMetrics`. It measures the font the way the PNG export does, at a pixel size equal to the
+em height so every value comes out in design units: the advances through `TGdiPlusChartCanvas`,
+taking the width of a character between two bars minus that of the two bars, since a lone space
+would measure as a trailing one, and the ink as the bounds of the glyph outlines GDI+ adds to a
+path, as `TGdiPlusChartCanvas.MeasureTextInkHeight` does for a whole text. The ascent, descent and units per em come from GDI+'s font
+family. Without parameters it regenerates `Chart4D.Svg.FontMetrics.pas`, which is committed; for
+another installed font it takes `-font`, `-unit`, `-class` and `-output`, for example
+`SvgMetrics -font "Segoe UI" -unit MyApp.SegoeUIMetrics -class TSegoeUIMetrics -output
+MyApp.SegoeUIMetrics.pas`.
+
+**Parts.** The canvas implements `IChartPartCanvas` (4.6): every part becomes a `<g>` whose
+class is `chart4d-` and the part's name in lower case with hyphens, `TSvgChartCanvas.PartClass`:
+`chart4d-background`, `chart4d-title`, `chart4d-subtitle`, `chart4d-legend`, `chart4d-axis-x`,
+`chart4d-axis-y`, `chart4d-range-overlays`, `chart4d-grid`, `chart4d-baseline`, `chart4d-plot`
+(with `chart4d-segment-labels` and `chart4d-donut-center` inside it on a pie or donut),
+`chart4d-value-labels`, `chart4d-annotations` and `chart4d-source`, in drawing order. A part that
+drew nothing is left out. What `OnAfterRender` draws follows the parts, outside them. When a
+part ends, its group takes over every presentation attribute that all its elements it applies
+to carry with one value, and those elements drop it, so one CSS rule or one attribute edit on
+the group changes them all: `fill`, `fill-opacity`, the `stroke` attributes and the font
+attributes (`font-family`, `font-size`, `font-weight`, `text-anchor`). An attribute that does not
+apply to an element is left out of the comparison: a fill to a `<line>`, a font to a shape,
+either to an `<image>`. A stroke does apply to text, as an outline, so a line beside text keeps
+its own stroke. A group with a nested part gives up nothing, so the nested part keeps its own.
+The axis labels thus carry their size, colour and anchor on their group, the gridlines their
+colour and width, and the series their colours on each element, where they differ.
+
+**Tooltips.** Every data point of the render's layout (4.31) gets a hit area in the data point
+layer, `<g class="chart4d-data-points">`, at the end of `chart4d-plot`, after the series, with
+`fill-opacity="0"` and `stroke="none"`, since it inherits what the plot group took over:
+invisible, but painted, so a browser hit-tests it and shows its `<title>`. Value labels and
+annotations come later in the drawing and take the hover where they lie over a point. A circular target becomes a
+`<circle>` of its radius, a rectangular one a `<rect>`, a wedge a `<path>` with arcs (a full pie
+a `<circle>`, a full ring two circles under the even-odd rule). Each carries
+`class="chart4d-data-point"` and `data-point` with its point index, and its `<title>` holds the
+text the screen tooltip shows: `TChartTooltip.BuildText` with `TooltipFormat`, `Plot.YAxis` and
+`SegmentLabelDecimals`, then `OnTooltipText`. An empty text leaves the point out. The areas sit
+in one `<g class="chart4d-series" data-series="n">` per series, with `data-series-name` when the
+series has a name. Overlapping circles of nearby points are hit-tested by the browser, topmost
+first, not nearest first as `TChartTooltip.FindTarget` does. `ShowTooltips = False` writes no
+layer.
+
+**Accessibility.** The pattern of the W3C and TPGi for an SVG that is an image: `role="img"`
+on `<svg>`, `<title>` and `<desc>` as its first children, and `aria-labelledby` naming both ids.
+The ids are `IdPrefix-title` and `IdPrefix-desc`; with an empty `IdPrefix` every export takes
+`chart4d-` and eight hex digits of a new GUID, so two charts on one page, also from separate
+requests, do not clash. An `IdPrefix` that does not start with a letter or underscore, or holds
+anything but letters, digits, hyphens, underscores and dots, raises on assignment. The title is
+`Plot.Title`, or the name of the kind (`'Bar chart'`, `'Stacked bar chart of proportions'`, ...)
+without one. The description is `Description` when set, and otherwise built by
+`TChartSvgDescription.Describe` from sentences that are left out when empty: the subtitle; the
+kind with its series count and names (`'Line chart with 2 series: Netherlands and Belgium.'`),
+or for `Pie`/`Donut` its segments; the categories (`'4 categories, from 1960 to 2020.'`) or the
+range of a continuous X axis, through the X axis' format or date format; the range of the
+values, end values included, through `TAxisScale.FormatAxisValue` with `YAxis`; and the
+source. Subtitle and source get a full stop when they lack one. The phrases are
+`resourcestring`s. The `data-*`, `role` and `aria-labelledby` attributes are not in the SVG 1.1
+DTD; they are valid in HTML, where the SVG is meant to be embedded, and SVG 2 has them too.
+All text and attribute values are XML-escaped (`&`, `<`, `>`, and `"` in
+attributes; tab and line breaks in attributes as character references; CR LF as LF); control
+characters XML 1.0 does not allow, and U+FFFE and U+FFFF, are left out.
+
 ## 5. Tests (Tests\, DUnitX)
 
 Console project `Chart4D.Tests.dpr` + `build.bat` (dcc32; the RAD Studio location is
@@ -2801,6 +3037,61 @@ read from the `BDS` environment variable, defaulting to
   call for call with and without a hover border, and the hit map gives a bar, a wedge and a
   line point the shape, bounds and sector they were drawn with.
 
+- `Chart4D.Svg.Tests.pas`: `TChartSvgExport` (4.36), parsing every result with the OmniXML
+  parser of `Xml.omnixmldom`, which needs no COM and raises on markup that is not well-formed
+  (a test pins that). Every chart kind gives well-formed SVG with text, shapes besides the
+  background and data points; the root is SVG 1.1 in the SVG namespace with the asked size and
+  `viewBox`; it has `role="img"` and `aria-labelledby` naming the ids of the `<title>` and
+  `<desc>` that are its first two children; two charts get four different ids, an `IdPrefix`
+  names them, and a prefix that starts with a digit or holds a space or quote raises. The title
+  is the plot title or, without one, the kind name; the description of a line chart and of a
+  pie reads exactly as 4.36 builds it, and `Description` replaces it. Markup characters in the
+  title and the category labels survive escaped, control characters are left out, and under a
+  locale with a decimal comma every number, point list and path holds dots and at most two
+  decimals. A bar chart has one `<rect>` hit area with a `<title>` per bar, a line chart groups
+  its eight points per series with `data-series` and `data-series-name`, a point's title is the
+  default tooltip text, `TooltipFormat` and `OnTooltipText` change it and an empty text leaves
+  the point out, `ShowTooltips = False` writes no layer, and a pie and a donut have a `<path>`
+  per wedge. `OnAfterRender` draws into the SVG with the export as `Sender`; a translucent
+  overlay writes `#ff0000` with `fill-opacity="0.502"`; the logo is a PNG data URI; no series,
+  a zero width and a nil plot raise; `SaveToStream` writes UTF-8 without a byte order mark after
+  an XML declaration. A line chart with value labels and an annotation groups its parts in
+  drawing order, from `chart4d-background` to `chart4d-source`, each holding its own elements
+  (the title text, the legend swatches and names, the axis labels, the gridlines with their
+  stroke on the group, the two polylines and the data point layer in the plot, the value
+  labels, the annotation, the footer's separator and source); the axis labels carry no size or
+  fill of their own; a horizontal bar chart puts the category names in `chart4d-axis-y` and the
+  values in `chart4d-axis-x`; a donut nests its segment labels and centre text in the plot. An
+  injected `TextMeasurer` is asked, and its wider and taller text moves
+  the plot area right and down and the title's baseline to its own ascent.
+- `Chart4D.Svg.Canvas.Tests.pas`: `TSvgMarkup` formats numbers with a dot and at most two
+  decimals also under a comma locale, never `-0`, opacity to three decimals, colours as
+  lower-case `#rrggbb` with `fill-opacity` only when translucent, and escapes text and
+  attributes; `TSvgChartCanvas.PartClass` names `Background`, `AxisY`, `ValueLabels` and
+  `DonutCenter` `chart4d-background`, `chart4d-axis-y`, `chart4d-value-labels` and
+  `chart4d-donut-center`; a part's group takes over the fill, size and anchor its texts share,
+  keeps the stroke of lines of different colours on the lines while taking over their shared
+  width, takes over a text's fill beside a line but not the line's stroke, is left out when it
+  drew nothing, keeps its own attributes when it holds a nested part, and gets appended markup
+  at its end; `TSvgTableTextMeasurer` measures `abc` regular and bold as the sum of Arial's advances,
+  leaves trailing spaces out but counts leading ones, measures an empty text as 0 by 0, the euro
+  sign from the extra table and a Chinese character as one em, measures with the units per em,
+  advances, ascent and ink of a table of its own, gives a space no ink, falls back to half an em without an `n`, and raises
+  for tables of different lengths; `TSvgChartCanvas` raises without a measurer, puts the
+  baseline one ascent below a top-aligned anchor, writes `text-anchor` for centred and
+  right-aligned text, `font-weight` for bold, a `font-family` only for another font, no
+  trailing spaces, a dash pattern of 3 and 1 stroke widths, a beveled unfilled polygon, nothing
+  for a transparent fill, a normalised rect, and names the font family once on its group.
+- `Chart4D.Svg.Gdi.Tests.pas` (Windows): against `TGdiPlusChartCanvas` on an offscreen GDI+
+  bitmap, the SVG canvas measures six texts, regular and bold, from 16 to 28 pixels with
+  accents and punctuation, and the ink height of five value labels (digits, a thousand
+  separator, a minus, a descender, a percent sign), within 0.05 pixel of GDI+; every chart kind
+  laid out through both canvases at 640x450 has the same plot area and the same data point
+  centres, bounds and radii within half a pixel; and a low line chart, 640 wide and 95, 130 and
+  145 high, and a horizontal bar chart 260x300 with values in the millions draw exactly the same
+  texts through both canvases, so the value axis labels the same breaks. At 95 and 145 pixels
+  high the line chart labels other breaks when the SVG canvas reports no ink. It is the one fixture that uses the VCL adapter, which is why
+  `Tests\build.bat` has `Source\VCL` on its search path.
 - `Chart4D.Catalog.Tests.pas`: for the shared demo catalogue
   (`Examples\Common\Chart4DDemo.Catalog.pas`, 7), the numbers and names parsed back out of
   an example's displayed `Code` fragment match the data its `Build` procedure hands to the
@@ -2841,7 +3132,7 @@ switcher (a combo box over the shared catalogue in
 sample, displays the explanation and the code fragment that produces the chart beside
 it, and has an
 "Export PNG" button calling `SaveToPng` with `Source` set to
-demonstrate the publication footer. A sample can also carry a `Decorate` procedure, which
+demonstrate the publication footer, and an "Export SVG" button calling `SaveToSvg` (4.36). A sample can also carry a `Decorate` procedure, which
 the form calls from the control's `OnAfterRender` (4.31), and the code of that handler
 after its build code; "Donut, one segment emphasised" uses it to draw a band beside the
 largest segment from the layout's sector data. A sample can also carry a `TooltipFormat`,

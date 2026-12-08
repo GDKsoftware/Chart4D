@@ -103,6 +103,14 @@
         <DCCReference Include="..\..\Source\Chart4D.Tooltip.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.Hover.pas"/>
         <DCCReference Include="..\..\Source\Chart4D.View.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.TextMeasurer.Interfaces.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.FontMetrics.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.TextMetrics.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.Markup.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.Element.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.Canvas.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.Description.pas"/>
+        <DCCReference Include="..\..\Source\Chart4D.Svg.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

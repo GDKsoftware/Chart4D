@@ -44,6 +44,14 @@ uses
   Chart4D.Tooltip in '..\..\Source\Chart4D.Tooltip.pas',
   Chart4D.Hover in '..\..\Source\Chart4D.Hover.pas',
   Chart4D.View in '..\..\Source\Chart4D.View.pas',
+  Chart4D.Svg.TextMeasurer.Interfaces in '..\..\Source\Chart4D.Svg.TextMeasurer.Interfaces.pas',
+  Chart4D.Svg.FontMetrics in '..\..\Source\Chart4D.Svg.FontMetrics.pas',
+  Chart4D.Svg.TextMetrics in '..\..\Source\Chart4D.Svg.TextMetrics.pas',
+  Chart4D.Svg.Markup in '..\..\Source\Chart4D.Svg.Markup.pas',
+  Chart4D.Svg.Element in '..\..\Source\Chart4D.Svg.Element.pas',
+  Chart4D.Svg.Canvas in '..\..\Source\Chart4D.Svg.Canvas.pas',
+  Chart4D.Svg.Description in '..\..\Source\Chart4D.Svg.Description.pas',
+  Chart4D.Svg in '..\..\Source\Chart4D.Svg.pas',
   Chart4D.Preview in '..\..\Source\Chart4D.Preview.pas',
   Chart4D.FMX in '..\..\Source\FMX\Chart4D.FMX.pas',
   Chart4DDemo.Catalog in '..\..\Examples\Common\Chart4DDemo.Catalog.pas';
@@ -60,6 +68,7 @@ begin
     Chart.Plot.AddSeries('Portugal', [64.0, 71.2, 76.3, 81.3]);
 
     Chart.SaveToPng(ExportPath);
+    Chart.SaveToSvg(TPath.ChangeExtension(ExportPath, '.svg'));
   finally
     Chart.Free;
   end;
@@ -832,6 +841,24 @@ begin
   Writeln('FmxCheck: PNG exported to ', ExportPath, ' (', FileSize, ' bytes)');
 end;
 
+/// <summary>
+/// The SVG export of the same chart must be a standalone SVG document; the test suite
+/// checks its content, this only checks that the control writes it.
+/// </summary>
+procedure VerifyExportedSvg(const ExportPath: string);
+begin
+  const FileWasCreated = TFile.Exists(ExportPath);
+  if not FileWasCreated then
+    raise EChart4DException.CreateFmt('Expected SVG file was not created at %s', [ExportPath]);
+
+  const Content = TFile.ReadAllText(ExportPath, TEncoding.UTF8);
+  const IsSvgDocument = Content.StartsWith('<?xml') and Content.Contains('<svg ') and Content.Contains('</svg>');
+  if not IsSvgDocument then
+    raise EChart4DException.CreateFmt('Exported file at %s is not an SVG document', [ExportPath]);
+
+  Writeln('FmxCheck: SVG exported to ', ExportPath, ' (', Content.Length, ' characters)');
+end;
+
 begin
   try
     const ExportPath = TPath.Combine(TPath.GetTempPath, 'Chart4DFmxCheck.png');
@@ -839,6 +866,7 @@ begin
 
     ExportSampleChart(ExportPath);
     VerifyExportedFile(ExportPath);
+    VerifyExportedSvg(TPath.ChangeExtension(ExportPath, '.svg'));
 
     ExportTooltipSample(TooltipExportPath);
     VerifyExportedFile(TooltipExportPath);

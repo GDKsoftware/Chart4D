@@ -32,4 +32,5 @@ Thumbs.db
 # Tool render output
 Tools/FmxCheck/out/
 Tools/FmxCheck/*.png
+Tools/SvgExport/out/
 /*.png

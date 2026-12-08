@@ -40,7 +40,9 @@ test that fails before the fix.
 Three console tools under `Tools\` go beyond the unit tests: `CoreCheck` compiles every core
 unit and renders every scenario, and `VclCheck` and `FmxCheck` drive the real controls through
 their mouse handling and export. Run the ones that touch your change before opening a pull
-request.
+request. Two more belong to the SVG export: `SvgExport` writes every catalogue example as an
+SVG through the RTL alone, and `SvgMetrics` regenerates the font metrics the SVG canvas
+measures text with (see `SPEC.md`, 4.36).
 
 ## Architecture rules
 

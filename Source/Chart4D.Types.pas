@@ -191,6 +191,16 @@ type
   TChartMarkShape = (Point, Bar, Wedge);
 
   /// <summary>
+  /// A part of a rendered chart, which the renderer reports to a canvas that groups what it
+  /// draws (<c>IChartPartCanvas</c>). <c>AxisX</c> and <c>AxisY</c> are the labels along the
+  /// bottom and down the side, so the value axis is <c>AxisX</c> on a horizontal chart.
+  /// <c>Plot</c> holds the series; <c>SegmentLabels</c> and <c>DonutCenter</c> lie inside it.
+  /// <c>Source</c> is the footer: separator, source text and logo.
+  /// </summary>
+  TChartPart = (Background, Title, Subtitle, Legend, AxisX, AxisY, RangeOverlays, Grid, Baseline, Plot,
+                SegmentLabels, DonutCenter, ValueLabels, Annotations, Source);
+
+  /// <summary>
   /// Base exception raised by Chart4D for invalid input and rendering errors.
   /// </summary>
   EChart4DException = class(Exception);

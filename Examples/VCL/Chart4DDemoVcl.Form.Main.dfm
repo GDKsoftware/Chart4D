@@ -39,23 +39,32 @@ object FormMain: TFormMain
       TabOrder = 1
       OnClick = ButtonExportPngClick
     end
+    object ButtonExportSvg: TButton
+      Left = 404
+      Top = 4
+      Width = 120
+      Height = 25
+      Caption = 'Export SVG'
+      TabOrder = 2
+      OnClick = ButtonExportSvgClick
+    end
     object CheckBoxLegendForSingleItem: TCheckBox
-      Left = 412
+      Left = 540
       Top = 8
       Width = 160
       Height = 17
       Caption = 'Legend for one entry'
-      TabOrder = 2
+      TabOrder = 3
       OnClick = CheckBoxLegendForSingleItemClick
     end
     object ComboBoxTitleAlignment: TComboBox
-      Left = 580
+      Left = 708
       Top = 4
       Width = 130
       Height = 23
       Style = csDropDownList
       ItemIndex = 0
-      TabOrder = 3
+      TabOrder = 4
       Text = 'Title left'
       OnChange = ComboBoxTitleAlignmentChange
       Items.Strings = (
@@ -64,13 +73,13 @@ object FormMain: TFormMain
         'Title right')
     end
     object ComboBoxSubtitleAlignment: TComboBox
-      Left = 718
+      Left = 846
       Top = 4
       Width = 150
       Height = 23
       Style = csDropDownList
       ItemIndex = 0
-      TabOrder = 4
+      TabOrder = 5
       Text = 'Subtitle left'
       OnChange = ComboBoxSubtitleAlignmentChange
       Items.Strings = (
@@ -152,6 +161,13 @@ object FormMain: TFormMain
     FileName = 'chart4d-export.png'
     Filter = 'PNG image (*.png)|*.png'
     Left = 440
+    Top = 96
+  end
+  object SaveDialogSvg: TSaveDialog
+    DefaultExt = 'svg'
+    FileName = 'chart4d-export.svg'
+    Filter = 'SVG image (*.svg)|*.svg'
+    Left = 520
     Top = 96
   end
 end

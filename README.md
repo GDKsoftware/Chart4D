@@ -31,7 +31,8 @@ placement and the colours are already decided. Override any of them when you dis
 
 The core is plain Object Pascal on the RTL and does not know about VCL or FMX. The two controls
 are thin adapters over one shared renderer, so a chart renders pixel-for-pixel the same on both
-frameworks and exports to PNG the same way.
+frameworks and exports to PNG the same way. The same renderer writes SVG without either
+framework, for a chart in a web page served from Windows or Linux.
 
 ## Quick start
 
@@ -473,6 +474,101 @@ Plot.LogoFilePath := 'logo.png';
 The logo is scaled to fit the footer height and aligned right. Both demos set it to
 `assets\chart4d-mark-64.png`, so you can see what it looks like without wiring anything up.
 
+### SVG
+
+An SVG stays sharp at any size and keeps its text selectable, which suits a chart in a web
+page. Both controls write one the way they write a PNG:
+
+```pascal
+Chart.SaveToSvg('chart.svg');            // 640x450 by default
+```
+
+On a server there is no control and no VCL or FMX. `TChartSvgExport` in `Chart4D.Svg` renders
+a `TChartPlot` with the RTL alone, so it also runs on Linux:
+
+```pascal
+uses
+  Chart4D.Plot,
+  Chart4D.Svg;
+
+const SvgExport = TChartSvgExport.Create(Plot);
+try
+  Response.Content := SvgExport.ToSvg(800, 500);   // an <svg> element to put in a page
+  SvgExport.SaveToFile('chart.svg');               // or a standalone .svg file
+finally
+  SvgExport.Free;
+end;
+```
+
+`ToSvg` returns the `<svg>` element with a `viewBox`, ready to scale with CSS. `SaveToFile` and
+`SaveToStream` put an XML declaration in front of it and write UTF-8.
+
+What is in the SVG:
+
+- **Text as text.** Every label is a `<text>` element in the chart's font, with Arial,
+  Helvetica and `sans-serif` behind it as fallbacks.
+- **Parts you can restyle.** Every part of the chart is a `<g>` with its own class, in
+  drawing order: `chart4d-background`, `chart4d-title`, `chart4d-subtitle`, `chart4d-legend`,
+  `chart4d-axis-y` and `chart4d-axis-x` (the labels down the side and along the bottom, so on a
+  horizontal bar chart the values are `chart4d-axis-x`), `chart4d-range-overlays`,
+  `chart4d-grid`, `chart4d-baseline`, `chart4d-plot` (the series; on a pie or donut also
+  `chart4d-segment-labels` and `chart4d-donut-center`), `chart4d-value-labels`,
+  `chart4d-annotations` and `chart4d-source` (the footer). Whatever all elements of a part share,
+  such as the size and colour of the axis labels or the colour of the gridlines, is set once on
+  its group, so one CSS rule changes it:
+
+  ```css
+  .chart4d-grid { display: none; }
+  .chart4d-axis-x, .chart4d-axis-y { font-family: Georgia, serif; font-size: 16px; fill: #555555; }
+  ```
+
+  The layout is not measured again: a wider font can make labels touch.
+- **Tooltips.** Every data point has an invisible hit area with a `<title>` that holds its
+  tooltip text, which a browser shows on hover. `TooltipFormat` and `OnTooltipText` work as on
+  screen, and `ShowTooltips := False` leaves the hit areas out. They sit at the end of
+  `chart4d-plot`, in a `<g class="chart4d-series" data-series="0">` per series, so your own CSS
+  or script can find them.
+- **Accessibility.** The `<svg>` has `role="img"` and `aria-labelledby` pointing at a `<title>`
+  (the chart title) and a `<desc>`. The description is generated from the plot, for example
+  "Line chart with 2 series: Netherlands and Belgium. X values from 1960 to 2020. Values from
+  69.7 to 81.4.", or set your own with `Description`. Every export gets its own ids, so two
+  charts on one page never clash; set `IdPrefix` for output that is the same every time.
+- **Your own drawing.** `OnAfterRender` draws on the SVG canvas, so what it draws is in the file.
+- **The logo** is embedded as a PNG data URI, so the file stands on its own.
+
+The `role`, `aria-*` and `data-*` attributes are not part of SVG 1.1. They are valid in HTML,
+where the SVG is meant to go, and SVG 2 has them as well.
+
+Without a font engine on the server, Chart4D measures text with a built-in table of Arial's
+character widths and glyph heights, measured with GDI+ on Windows. The layout is therefore the
+same as in the PNG, down to the value axis of a low chart, which labels the same breaks. A browser that draws the text in another font can come out a little wider or narrower;
+labels stay anchored where they belong, since centred and right-aligned text is anchored in
+the SVG itself.
+
+Do your pages use another font? Generate a table for it on a Windows machine that has the font
+installed, with `Tools\SvgMetrics`:
+
+```bat
+SvgMetrics -font "Segoe UI" -unit MyApp.SegoeUIMetrics -class TSegoeUIMetrics -output MyApp.SegoeUIMetrics.pas
+```
+
+Add the generated unit to your project, set the chart's font and give the export a measurer over
+that table:
+
+```pascal
+var Style := Plot.Style;
+Style.FontName := 'Segoe UI';
+Plot.Style := Style;
+
+SvgExport.TextMeasurer := TSvgTableTextMeasurer.Create(TSegoeUIMetrics.Metrics);
+```
+
+`TextMeasurer` takes any `ISvgTextMeasurer` (`Chart4D.Svg.TextMeasurer.Interfaces`), so a server
+that has a font engine of its own can measure with the real font instead.
+
+`Tools\SvgExport` writes every example of the demo catalogue as an SVG, through
+`TChartSvgExport` only.
+
 ## Style
 
 `TChartStyle.Default` holds the editorial style: Helvetica, or Arial on Windows, a 28 pixel
@@ -668,13 +764,14 @@ suite for Win32 and Win64, and builds both demos. Everything compiles with zero 
 and zero hints. On Delphi 13 with C++Builder installed it also builds the two C++Builder
 examples against the Win64x packages.
 
-Three console tools under `Tools\` go further:
+Four console tools under `Tools\` go further:
 
 | Tool | What it checks |
 |---|---|
 | `CoreCheck` | Every core unit compiles and every scenario renders |
 | `VclCheck` | The GDI+ adapter renders, exports and reports hover, the design-time preview draws, and every published property survives a DFM round trip |
 | `FmxCheck` | The same for FMX, plus every chart kind drawing real pixels |
+| `SvgExport` | Every catalogue example exports as SVG through the RTL alone, with no VCL or FMX |
 
 `FmxCheck` and `VclCheck` drive the control's own mouse handling, so the chain from a mouse
 move through the hit test to the repaint is covered, not just the geometry behind it.

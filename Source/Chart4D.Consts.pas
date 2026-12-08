@@ -112,6 +112,17 @@ resourcestring
   SFailedToSavePng = 'Failed to save chart PNG to "%s" (GDI+ status %d)';
   /// <summary>Raised when a painter is asked to paint into a rectangle with a negative width or height.</summary>
   SPaintBoundsNegativeSize = 'Cannot paint a chart into bounds of negative size (%g x %g)';
+  /// <summary>Raised when <c>TChartSvgExport</c> is created without a plot.</summary>
+  SSvgExportPlotRequired = 'TChartSvgExport requires a non-nil Plot';
+  /// <summary>Raised when an SVG export is asked for a width or height that is not positive.</summary>
+  SSvgSizeMustBePositive = 'An SVG export needs a positive width and height, got %d x %d';
+  /// <summary>Raised when <c>TChartSvgExport.IdPrefix</c> is set to something that cannot start an XML id.</summary>
+  SSvgIdPrefixInvalid = 'SVG id prefix "%s" must start with a letter or underscore and hold only letters, ' +
+                        'digits, hyphens, underscores and dots';
+  /// <summary>Raised when an SVG canvas is created without a text measurer.</summary>
+  SSvgTextMeasurerRequired = 'An SVG canvas requires a non-nil text measurer';
+  /// <summary>Raised when a font metrics table for the SVG export has no units per em or tables that do not match.</summary>
+  SSvgFontMetricsInvalid = 'The SVG font metrics of "%s" need units per em, and tables of matching lengths';
 
 implementation
 

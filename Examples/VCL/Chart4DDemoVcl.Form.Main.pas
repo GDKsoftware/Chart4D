@@ -13,7 +13,7 @@ unit Chart4DDemoVcl.Form.Main;
 /// <summary>
 /// The Chart4D VCL demo main form: a chart switcher driving a single <c>TChart4D</c>
 /// control, with the explanation and the source code of the selected example beside it,
-/// and a PNG export button. The layout lives in the DFM, including the chart control,
+/// and PNG and SVG export buttons. The layout lives in the DFM, including the chart control,
 /// which comes off the Chart4D palette page.
 ///
 /// The examples themselves live in <c>Chart4DDemo.Catalog</c>, which the FMX demo uses
@@ -49,6 +49,7 @@ type
     PanelToolbar: TPanel;
     ComboBoxSample: TComboBox;
     ButtonExportPng: TButton;
+    ButtonExportSvg: TButton;
     CheckBoxLegendForSingleItem: TCheckBox;
     ComboBoxTitleAlignment: TComboBox;
     ComboBoxSubtitleAlignment: TComboBox;
@@ -58,9 +59,11 @@ type
     SplitterSide: TSplitter;
     Chart: TChart4D;
     SaveDialogPng: TSaveDialog;
+    SaveDialogSvg: TSaveDialog;
     procedure FormCreate(Sender: TObject);
     procedure ComboBoxSampleChange(Sender: TObject);
     procedure ButtonExportPngClick(Sender: TObject);
+    procedure ButtonExportSvgClick(Sender: TObject);
     procedure CheckBoxLegendForSingleItemClick(Sender: TObject);
     procedure ComboBoxTitleAlignmentChange(Sender: TObject);
     procedure ComboBoxSubtitleAlignmentChange(Sender: TObject);
@@ -152,6 +155,15 @@ begin
     Exit;
 
   Chart.SaveToPng(SaveDialogPng.FileName);
+end;
+
+procedure TFormMain.ButtonExportSvgClick(Sender: TObject);
+begin
+  const WasConfirmed = SaveDialogSvg.Execute;
+  if not WasConfirmed then
+    Exit;
+
+  Chart.SaveToSvg(SaveDialogSvg.FileName);
 end;
 
 procedure TFormMain.ChartAfterRender(Sender: TObject; const Canvas: IChartCanvas; const Layout: TChartRenderLayout);

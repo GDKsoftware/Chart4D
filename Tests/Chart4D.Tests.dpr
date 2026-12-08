@@ -46,6 +46,10 @@ uses
   Chart4D.SegmentLabels.Tests in 'Chart4D.SegmentLabels.Tests.pas',
   Chart4D.LegendLabels.Tests in 'Chart4D.LegendLabels.Tests.pas',
   Chart4D.Catalog.Tests in 'Chart4D.Catalog.Tests.pas',
+  Chart4D.Tests.SvgSupport in 'Chart4D.Tests.SvgSupport.pas',
+  Chart4D.Svg.Tests in 'Chart4D.Svg.Tests.pas',
+  Chart4D.Svg.Canvas.Tests in 'Chart4D.Svg.Canvas.Tests.pas',
+  Chart4D.Svg.Gdi.Tests in 'Chart4D.Svg.Gdi.Tests.pas',
   Chart4DDemo.Catalog in '..\Examples\Common\Chart4DDemo.Catalog.pas';
 
 var
