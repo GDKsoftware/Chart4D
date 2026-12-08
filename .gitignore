@@ -10,6 +10,7 @@
 *.stat
 Win32/
 Win64/
+Win64x/
 Linux64/
 __history/
 __recovery/

@@ -132,6 +132,26 @@ if exist "Examples\FMX\build.bat" (
 )
 
 echo.
+echo --- Building C++Builder examples (%CONFIG%, Win64x) ---
+
+rem The C++Builder examples compile against the headers and libraries that the
+rem Win64x runtime packages above just wrote, so they prove those still work from
+rem C++. Delphi 12 builds no Win64x packages, and a Delphi-only installation can
+rem have bcc64x.exe without the C++ headers, so the check looks for vcl.h as well.
+if "%BDS:~-4%"=="23.0" (
+  echo Delphi 12 builds no Win64x packages, C++Builder examples skipped.
+) else if not exist "%BDS%\bin64\bcc64x.exe" (
+  echo bcc64x.exe not found: C++Builder is not installed, C++Builder examples skipped.
+) else if not exist "%BDS%\include\windows\vcl\vcl.h" (
+  echo vcl.h not found: C++Builder is not installed, C++Builder examples skipped.
+) else (
+  for %%C in (Examples\CppBuilderVCL\Chart4DDemoCppVcl.cbproj Examples\CppBuilderFMX\Chart4DDemoCppFmx.cbproj) do (
+    call :BuildCppExample %%C
+    if errorlevel 1 exit /b 1
+  )
+)
+
+echo.
 echo ===============================================
 echo Chart4D build finished successfully
 echo ===============================================
@@ -144,6 +164,17 @@ echo Building %PACKAGENAME%...
 msbuild "%PACKAGEDIR%\%PACKAGENAME%" /t:Build /p:Config=%CONFIG% /p:Platform=%PLATFORM%
 if errorlevel 1 (
   echo Build of %PACKAGENAME% failed!
+  exit /b 1
+)
+exit /b 0
+
+:BuildCppExample
+set CPPPROJECT=%~1
+echo.
+echo Building %CPPPROJECT%...
+msbuild "%CPPPROJECT%" /t:Build /p:Config=%CONFIG% /p:Platform=Win64x
+if errorlevel 1 (
+  echo Build of %CPPPROJECT% failed!
   exit /b 1
 )
 exit /b 0

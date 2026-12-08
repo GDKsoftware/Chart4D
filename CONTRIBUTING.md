@@ -22,7 +22,8 @@ Build.bat
 
 That builds the three runtime packages and the two design-time ones, adds a Win64x round
 for the 64-bit IDE when your Delphi has that platform, builds and runs the DUnitX suite
-for Win32 and Win64, and builds both demos. Run `Tests\build.bat Win32` or `Tests\build.bat Win64` to
+for Win32 and Win64, and builds both demos. With C++Builder installed it also builds the
+two C++Builder examples against the Win64x packages. Run `Tests\build.bat Win32` or `Tests\build.bat Win64` to
 build the suite for one platform on its own. The script looks for the newest installed Delphi; set `CHART4D_STUDIO` to `23.0` or
 `37.0` to force a version. A build must finish with zero warnings and zero hints.
 
@@ -55,6 +56,9 @@ merged:
 - New features belong in the library, not in the demos. `Examples\Common\Chart4DDemo.Catalog.pas`
   demonstrates the library; it is not where behaviour lives.
 - No new external dependencies without discussing it in an issue first.
+- The units also compile into C++Builder headers. An adapter that names another VCL or FMX
+  unit in its interface adds the matching namespace alias; the README section on C++Builder
+  explains why.
 
 ## Code style
 
