@@ -573,12 +573,79 @@ designer instead: your title, your chart kind and your legend, with placeholder 
 you can see the layout before the first line of code runs. The moment your own plot has a
 series, the sample is gone.
 
+### C++Builder
+
+The control is written in Delphi and works from C++Builder as well. The three runtime
+packages have **C/C++ Output file generation** set to *Generate all C++Builder files*
+(`DCC_CBuilderOutput=All`), so every build of them also writes what a C++ project needs:
+
+- headers (`.hpp`), one per unit, in `$(BDSCOMMONDIR)\hpp\<Platform>`
+- import libraries (`.bpi`) and static libraries (`.lib`, `.a` for the classic Win64
+  compiler) next to the `.dcp` files: in `$(BDSCOMMONDIR)\Dcp` for Win32 and in
+  `$(BDSCOMMONDIR)\Dcp\Win64x` for Win64x
+
+Both folders are on C++Builder's default include and library paths, so a C++ project finds
+the headers and libraries without path changes. The Delphi compiler writes these files
+itself, also on an installation without C++Builder, where they are simply not used.
+
+To use the control from a C++ project:
+
+1. Build `Chart4D_R` and `Chart4D_VCL_R` or `Chart4D_FMX_R` for the platform of the C++
+   project. For the Windows 64-bit (Modern) toolchain, `bcc64x`, that is Win64x, which
+   `Build.bat` builds on Delphi 13.
+2. Add `NO_USING_NAMESPACE_CHART4D` to the conditional defines of the C++ project
+   (Project > Options > C++ (Shared Options) > Conditional defines). Without it, `Vcl::`
+   and `Fmx::` become ambiguous after the first Chart4D header; see below.
+3. Drop a `TChart4D` from the palette on the form, or include `Chart4D.VCL.hpp` or
+   `Chart4D.FMX.hpp` yourself and create the control in code. The header names the
+   libraries to link: the `.bpi` import libraries when the project links with runtime
+   packages, the static `.lib` libraries otherwise. With runtime packages the Chart4D BPLs
+   must be findable when the application runs.
+4. On Win64x, change the `#pragma link "Chart4D.VCL"` that the IDE adds to the form unit
+   into `#pragma link "Chart4D.VCL.o"` (or `"Chart4D.FMX.o"`). The linker takes a last
+   name part of three letters for a file extension, so without the `.o` it stops on
+   *Could not locate the file 'Chart4D.VCL'*.
+
+`Examples\CppBuilderVCL` and `Examples\CppBuilderFMX` are minimal projects that do exactly
+this: a form with a `TChart4D` in its `.dfm` or `.fmx`, a bar chart filled in `FormCreate`,
+linked statically. `Build.bat` builds both for Win64x when C++Builder is installed. The
+Delphi 12 packages write the same files for Win32 and Win64, but no C++ project in this
+repository is built with Delphi 12.
+
+**Namespaces in the generated headers.** The unit `Chart4D.VCL` becomes the C++ namespace
+`Chart4d::Vcl`. Inside it, `Vcl::Controls` is looked up in `Chart4d::Vcl` first, which
+hides the VCL's own `Vcl` namespace. `Chart4D.VCL` and `Chart4D.FMX` therefore emit an
+alias for each VCL or FMX namespace their header names:
+
+```pascal
+(*$HPPEMIT 'namespace Chart4d { namespace Vcl { namespace Controls = ::Vcl::Controls; } }'*)
+```
+
+Every generated header also ends with `using namespace Chart4d;`, after which `Vcl` and
+`Fmx` each mean two namespaces and a later `Vcl::` or `Fmx::` is ambiguous. The define
+`NO_USING_NAMESPACE_CHART4D` from step 2 switches that line off in every Chart4D header,
+as the examples do in their project options. Each header still opens the namespace of its
+own unit, so `TChart4D`, `TChartKind` and `TChartHitInfo` need no qualification.
+
+An adapter that starts using a type from another VCL or FMX unit in its interface needs the
+matching alias. The C++Builder examples fail to build when one is missing.
+
+**Windows SDK headers.** C++Builder 13 compiles against the Microsoft Windows SDK headers,
+which its installer patches and copies to `$(BDS)\include\windows\sdk`. When that step did
+not run, every C++ build stops on `'windows.h' file not found`. To repair it, install the
+Windows SDK 10.0.26100 in a build that `$(BDS)\bin\windows\patchsdk\sdk.versions` lists,
+then run `installsdk.exe -r -v 37` from `$(BDS)\bin\windows\patchsdk` in a command prompt
+opened as administrator.
+
 ## Demos
 
 `Examples\VCL` and `Examples\FMX` both run every example in the catalogue, with the
 explanation and the code that produces it beside the chart. They share
 `Examples\Common\Chart4DDemo.Catalog.pas`, so the fragment on screen and the chart next to it
 always come from the same source.
+
+`Examples\CppBuilderVCL` and `Examples\CppBuilderFMX` put a `TChart4D` on a C++Builder form,
+built with the Windows 64-bit (Modern) toolchain. See [C++Builder](#cbuilder).
 
 Build them with `Build.bat` in the repository root. The script picks the newest installed
 Delphi; set `CHART4D_STUDIO` to `23.0` or `37.0` to force Delphi 12 or Delphi 13.
@@ -591,7 +658,8 @@ from the Met Office Hadley Centre.
 
 `Build.bat` builds the three runtime packages and the two design-time ones, runs the DUnitX
 suite for Win32 and Win64, and builds both demos. Everything compiles with zero warnings
-and zero hints.
+and zero hints. On Delphi 13 with C++Builder installed it also builds the two C++Builder
+examples against the Win64x packages.
 
 Three console tools under `Tools\` go further:
 

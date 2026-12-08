@@ -1,0 +1,49 @@
+object FormMain: TFormMain
+  Left = 0
+  Top = 0
+  Caption = 'Chart4D in C++Builder (FMX)'
+  ClientHeight = 480
+  ClientWidth = 720
+  Position = ScreenCenter
+  FormFactor.Width = 320
+  FormFactor.Height = 480
+  FormFactor.Devices = [Desktop]
+  OnCreate = FormCreate
+  DesignerMasterStyle = 0
+  object LayoutToolbar: TLayout
+    Align = Top
+    Size.Width = 720.000000000000000000
+    Size.Height = 40.000000000000000000
+    Size.PlatformDefault = False
+    TabOrder = 0
+    object ButtonOrientation: TButton
+      Position.X = 8.000000000000000000
+      Position.Y = 8.000000000000000000
+      Size.Width = 120.000000000000000000
+      Size.Height = 25.000000000000000000
+      Size.PlatformDefault = False
+      TabOrder = 0
+      Text = 'Switch orientation'
+      OnClick = ButtonOrientationClick
+    end
+    object LabelHover: TLabel
+      Position.X = 140.000000000000000000
+      Position.Y = 12.000000000000000000
+      Size.Width = 560.000000000000000000
+      Size.Height = 17.000000000000000000
+      Size.PlatformDefault = False
+    end
+  end
+  object Chart: TChart4D
+    Kind = Bar
+    Title = 'Almost everyone is online'
+    Subtitle = 'Share of the population using the internet, 2020'
+    Source = 'Source: World Bank'
+    Orientation = Horizontal
+    Align = Client
+    Size.Width = 720.000000000000000000
+    Size.Height = 440.000000000000000000
+    Size.PlatformDefault = False
+    OnDataPointHover = ChartDataPointHover
+  end
+end

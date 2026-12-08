@@ -17,6 +17,24 @@ unit Chart4D.VCL;
 /// <c>OnChanged</c>, and exports PNG snapshots.
 /// </summary>
 
+// C++Builder: inside Chart4d::Vcl the generated header would look up Vcl::
+// in this namespace, so it gets an alias for each VCL namespace it names.
+(*$HPPEMIT 'namespace Chart4d { namespace Vcl { namespace Controls = ::Vcl::Controls; } }'*)
+(*$HPPEMIT 'namespace Chart4d { namespace Vcl { namespace Graphics = ::Vcl::Graphics; } }'*)
+
+// C++Builder: the generated header names the libraries of the packages that
+// hold this control, so a C++ project links them without project settings.
+{$HPPEMIT '#ifdef USEPACKAGES'}
+{$HPPEMIT '  #pragma link "Chart4D_R.bpi"'}
+{$HPPEMIT '  #pragma link "Chart4D_VCL_R.bpi"'}
+{$HPPEMIT '#elif defined(_WIN64) && (__clang_major__ < 15)'}
+{$HPPEMIT '  #pragma link "Chart4D_R.a"'}
+{$HPPEMIT '  #pragma link "Chart4D_VCL_R.a"'}
+{$HPPEMIT '#else'}
+{$HPPEMIT '  #pragma link "Chart4D_R.lib"'}
+{$HPPEMIT '  #pragma link "Chart4D_VCL_R.lib"'}
+{$HPPEMIT '#endif'}
+
 interface
 
 uses

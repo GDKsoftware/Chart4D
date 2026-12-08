@@ -63,7 +63,9 @@ Chart4D/
 ├── Examples/
 │   ├── Common/                  Chart4DDemo.Catalog.pas, shared by both demos
 │   ├── VCL/                     Chart4DDemoVcl.dpr
-│   └── FMX/                     Chart4DDemoFmx.dpr
+│   ├── FMX/                     Chart4DDemoFmx.dpr
+│   ├── CppBuilderVCL/           Chart4DDemoCppVcl.cbproj, TChart4D on a C++Builder form
+│   └── CppBuilderFMX/           Chart4DDemoCppFmx.cbproj, the same on FireMonkey
 ├── Tools/
 │   ├── CoreCheck/               Console .dpr that uses every core unit (compile check)
 │   ├── VclCheck/                Renders and exports through the VCL adapter, plus tooltip,
@@ -2737,7 +2739,9 @@ a matter of setting `BDS` before the call), then `msbuild` each
 package dproj (Release/Win32), first the three runtime packages and then the two
 design-time ones, then all five again for Win64x when the Delphi in use has that platform,
 then build and run the tests via `Tests\build.bat` for Win32 and Win64, then build both
-demos with dcc32. Everything must compile with zero hints and warnings.
+demos with dcc32, then the two C++Builder examples with msbuild (Release/Win64x) when the
+Delphi in use has Win64x and C++Builder is installed. Everything must compile with zero
+hints and warnings.
 
 The palette bitmaps are generated, not hand-drawn: `packages\icons\make-icons.ps1` scales
 `assets\chart4d-mark-256.png` down to 24 and 32 pixels on the magenta key colour, and
@@ -2804,6 +2808,13 @@ English.
 
 **Enumerations.** `{$SCOPEDENUMS ON}` in every unit that declares an enum; enum values
 carry no prefix.
+
+**C++Builder headers.** The runtime packages write a C++ header per unit. `Chart4D.VCL` and
+`Chart4D.FMX` emit a namespace alias for each VCL or FMX namespace their header names, since
+inside `Chart4d::Vcl` or `Chart4d::Fmx` the framework's own namespace is hidden, and they
+name the package libraries to link with `#pragma link`. A C++ project defines
+`NO_USING_NAMESPACE_CHART4D`, because `using namespace Chart4d` would make `Vcl::` and
+`Fmx::` ambiguous.
 
 **Compiler output.** The library, the tests, the demos and the tools all compile with zero
 hints and zero warnings, and the test suite stays green. `Build.bat` builds and runs all of

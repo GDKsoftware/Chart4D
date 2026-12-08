@@ -17,6 +17,25 @@ unit Chart4D.FMX;
 /// <c>TChartPlot</c>, repaints on <c>OnChanged</c>, and exports PNG files.
 /// </summary>
 
+// C++Builder: inside Chart4d::Fmx the generated header would look up Fmx::
+// in this namespace, so it gets an alias for each FMX namespace it names.
+(*$HPPEMIT 'namespace Chart4d { namespace Fmx { namespace Controls = ::Fmx::Controls; } }'*)
+(*$HPPEMIT 'namespace Chart4d { namespace Fmx { namespace Graphics = ::Fmx::Graphics; } }'*)
+(*$HPPEMIT 'namespace Chart4d { namespace Fmx { namespace Textlayout = ::Fmx::Textlayout; } }'*)
+
+// C++Builder: the generated header names the libraries of the packages that
+// hold this control, so a C++ project links them without project settings.
+{$HPPEMIT '#ifdef USEPACKAGES'}
+{$HPPEMIT '  #pragma link "Chart4D_R.bpi"'}
+{$HPPEMIT '  #pragma link "Chart4D_FMX_R.bpi"'}
+{$HPPEMIT '#elif defined(_WIN64) && (__clang_major__ < 15)'}
+{$HPPEMIT '  #pragma link "Chart4D_R.a"'}
+{$HPPEMIT '  #pragma link "Chart4D_FMX_R.a"'}
+{$HPPEMIT '#else'}
+{$HPPEMIT '  #pragma link "Chart4D_R.lib"'}
+{$HPPEMIT '  #pragma link "Chart4D_FMX_R.lib"'}
+{$HPPEMIT '#endif'}
+
 interface
 
 uses
