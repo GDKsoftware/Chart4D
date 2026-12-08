@@ -63,7 +63,7 @@ type
   /// <c>TStrokeDash.Dash</c>, and polylines/polygons use <c>TPathData</c> and the
   /// canvas' native polygon fill.
   /// </summary>
-  TFmxChartCanvas = class(TInterfacedObject, IChartCanvas)
+  TFmxChartCanvas = class(TInterfacedObject, IChartCanvas, IChartTextInkMeasurer)
   private
     FCanvas: FMX.Graphics.TCanvas;
 
@@ -104,6 +104,11 @@ type
                          const TextStyle: TChartTextStyle): TSizeF;
     /// <summary>Draws an image loaded from <c>FilePath</c>, aspect-fit inside <c>Bounds</c>, right-aligned.</summary>
     procedure DrawImage(const FilePath: string; const Bounds: TRectF);
+    /// <summary>
+    /// Measures the height of the glyphs of a text in the given style, from the outline
+    /// <c>TTextLayout.ConvertToPath</c> gives, or 0 when the text has no ink.
+    /// </summary>
+    function MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
   end;
 
   /// <summary>
@@ -514,6 +519,25 @@ begin
     FCanvas.DrawBitmap(Bitmap, SrcRect, DestRect, 1.0);
   finally
     Bitmap.Free;
+  end;
+end;
+
+function TFmxChartCanvas.MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+begin
+  const Layout = TTextLayoutManager.DefaultTextLayout.Create(FCanvas);
+  try
+    ConfigureTextLayout(Layout, Text, TextStyle);
+
+    const Outline = TPathData.Create;
+    try
+      Layout.ConvertToPath(Outline);
+      const InkBounds = Outline.GetBounds;
+      Result := InkBounds.Height;
+    finally
+      Outline.Free;
+    end;
+  finally
+    Layout.Free;
   end;
 end;
 

@@ -229,6 +229,7 @@ const
   DefaultExportWidth  = 640;
   DefaultExportHeight = 450;
   AutomaticDecimals   = -1; // TAxisOptions.Decimals default; see 4.27
+  DefaultBreakTargetCount = 5; // NiceBreaks/NiceAxisRange default; the value axis' maximum; see 4.5
   DefaultValueLabelDistance = 4; // TChartPlot.ValueLabelDistance default; see 4.12
 ```
 
@@ -384,9 +385,11 @@ type
   TAxisScale = class
   public
     class function NiceBreaks(const MinValue, MaxValue: Double;
-                              const TargetCount: Integer = 5): TArray<Double>; static;
+                              const TargetCount: Integer = DefaultBreakTargetCount): TArray<Double>; static;
     class function NiceAxisRange(const Range: TValueRange; const Options: TAxisOptions;
-                                 const TargetCount: Integer = 5): TNiceAxisRange; static;
+                                 const TargetCount: Integer = DefaultBreakTargetCount): TNiceAxisRange; static;
+    class function FittingTargetCount(const Range: TValueRange; const Options: TAxisOptions;
+                                      const AxisLength, LabelPitch: Single): Integer; static;
     class function FormatValue(const Value: Double;
                                const UseThousandSeparator: Boolean): string; overload; static;
     class function FormatValue(const Value: Double; const UseThousandSeparator: Boolean;
@@ -442,6 +445,26 @@ undefined, and callers must treat the two as mutually exclusive per axis.
 Examples (used in tests): `NiceBreaks(0, 85)` = `[0, 20, 40, 60, 80]`;
 `NiceBreaks(1952, 2007)` = `[1960, 1970, 1980, 1990, 2000]`; `NiceBreaks(0, 1, 5)` =
 `[0, 0.2, 0.4, 0.6, 0.8, 1.0]`.
+
+`FittingTargetCount` picks the `TargetCount` for an axis `AxisLength` pixels long whose
+neighbouring breaks need `LabelPitch` pixels between them (the renderer passes the largest
+label extent along the axis plus the 5 px axis label gap, 4.8):
+
+1. `LabelPitch <= 0` asks for no spacing: return `DefaultBreakTargetCount` (5).
+2. Otherwise try `TargetCount` from 5 down to 2. A count whose `NiceAxisRange(Range,
+   Options, TargetCount)` holds fewer than two breaks stops the search, since one break
+   leaves the axis without a scale; the previous count is returned.
+3. Return the first count whose breaks lie at least `LabelPitch` apart: `(Breaks[1] -
+   Breaks[0]) * AxisLength / Range.Span` of that `NiceAxisRange`, so a range widened by
+   `StartOnTick`/`EndOnTick` (4.34) is measured as plotted.
+4. When none fits, return the last count tried that still keeps two breaks.
+
+The count never exceeds 5, so an axis with room for the default breaks keeps exactly the
+breaks it always had. The search runs on the nice step, not on a pixel count alone,
+because the step is rounded to 1, 2 or 5 times a power of ten: a count of 4 often gives the
+same step as 5. Examples (used in tests): `0..88.4` on 300 px with a pitch of 26.6 gives 5;
+on 80 px it gives 3 (a step of 20 puts the breaks 18 px apart, a step of 50 puts them 45 px
+apart); on 10 px it also gives 3, since 2 would leave the single break 0.
 
 `FormatValue`: invariant decimal separator `.`; thousand separator `,` (fixed English
 convention, not locale dependent, so output is reproducible). Trailing decimal zeros
@@ -513,6 +536,22 @@ so the sharp corner of a thin wedge never grows a miter spike (4.35).
 `DrawText` anchors at `(X, Y)` according to the alignment (e.g. `AlignH = Left`,
 `AlignV = Top` means `(X, Y)` is the top-left of the text box). `DrawImage` scales the
 image uniformly (aspect fit) inside `Bounds`, right-aligned within it.
+
+```pascal
+type
+  IChartTextInkMeasurer = interface
+    ['{00D6CC5F-9801-4ADF-A59B-AECE6A8C90E1}']
+    function MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+  end;
+```
+
+An optional companion of `IChartCanvas`: the height from the top of the highest glyph of
+`Text` to the bottom of the lowest, without the line spacing `MeasureText` includes, or 0
+when the text has no ink. The VCL canvas measures the bounds of the GDI+ path of the text
+(`TGPGraphicsPath.AddString`), the FMX canvas those of `TTextLayout.ConvertToPath`, both in
+the font they draw with. The renderer asks for it with `Supports` and uses the
+`MeasureText` height on a canvas without it, or when it returns 0, so an existing
+`IChartCanvas` implementation keeps working unchanged (4.8 uses it for the value axis).
 
 ### 4.7 Chart4D.Plot.pas
 
@@ -707,8 +746,38 @@ of sign. `Bar`, `GroupedBar`, `StackedBar`, `Histogram`
 and `Area` keep their zero baseline and stay out of this rule. Manual
 `MinValue`/`MaxValue`/`Breaks` in the axis options override all of this,
 as does a logarithmic scale, which replaces headroom entirely (4.15).
-`MinOffset`/`MaxOffset` and `StartOnTick`/`EndOnTick` adjust the result (4.34). Gridlines are drawn
-per break across the plot area on the value axis; the baseline at value 0 on top of them
+`MinOffset`/`MaxOffset` and `StartOnTick`/`EndOnTick` adjust the result (4.34).
+
+How many automatic breaks the value axis gets depends on the room it has. The axis is first
+computed for the default 5 (`TAxisScale.NiceAxisRange`), since the layout needs its labels
+to size the insets. Once the plot frame is laid out, `PerformLayout` computes the axis again
+with `TAxisScale.FittingTargetCount` (4.5) for the frame's height, or its width when
+`Orientation = Horizontal`, and a label pitch of the largest label extent along the axis
+plus
+`AxisLabelGapAtReferenceScale` = 5 px (scaled by `ScaleFactor`), then lays the frame out
+again for the new labels. A label's extent beside a vertical axis is the height of its
+ink (`IChartTextInkMeasurer`, 4.6, falling back to the `MeasureText` height), since the
+line spacing above and below the digits keeps neighbouring labels readable; under a
+horizontal axis it is the measured width. A frame with room for 5 breaks gets the same breaks and the same
+frame as before. The refit is skipped for `Pie`/`Donut` and when `YAxis.Visible` is False,
+and it has no effect on manual, logarithmic or `StackMode.Proportions` breaks, which do not
+take a target count.
+
+Labels then keep their distance through a regular pattern. `DrawValueAxisLabels` takes the
+smallest stride (1, 2, 3, ...) that draws at least two labels and keeps every two drawn
+labels next to each other at least the average of their measured extents plus that 5 px gap
+apart (a stride that leaves one label gives no scale and is passed over), and draws the label of
+every stride-th break: counted from the first break when the stride steps from the first
+exactly onto the last break (`LastIndex mod Stride = 0`), so both ends keep their label;
+otherwise on the breaks a whole number of strides from zero (`(Round(Breaks[0] / Step) +
+Index) mod Stride = 0`, with `Step = Breaks[1] - Breaks[0]`), so the labels stay on round
+values (multiples of 40 for breaks 20 apart and a stride of 2) and a zero break keeps its
+label. When not even the first and last label fit, only the first break is labelled. Stride
+1 draws every label, so a chart whose labels already fit draws exactly what it always did.
+This applies to every value axis, manual and logarithmic breaks included.
+
+Gridlines are drawn per break across the plot area on the value axis, whether the break's
+label is drawn or not; the baseline at value 0 on top of them
 (never drawn for a logarithmic axis, since 0 cannot be in its range; see 4.15). `Pie`/
 `Donut` have no value axis and skip this whole computation, and skip `DrawAxisLabels`,
 `DrawGrid` and `DrawValueLabels` (4.12) entirely: see 4.23. Category axis: a label is
@@ -716,7 +785,7 @@ centered under (or left of, when `Orientation = Horizontal`) its band, but is dr
 when it fits beside its neighbours: `TChartRenderJob.CategoryLabelPlacements` walks
 categories left to right (top to bottom when horizontal) and gives each label the first
 axis row it fits on, where a label fits an empty row, or one whose last label is at least
-the average of the two labels' measured extents plus `CategoryLabelGapAtReferenceScale` =
+the average of the two labels' measured extents plus `AxisLabelGapAtReferenceScale` =
 5 px (scaled by `ScaleFactor`) away, so two labels on a row never touch (`(Index -
 LastInRow) * CategoryBand` against `IChartCanvas.
 MeasureText` on the actual label text and the actual `AxisTextStyle`; width for a vertical
@@ -2345,7 +2414,8 @@ degenerate range (`ExpandedIfDegenerate`, so offsets that open a collapsed range
 the plus and minus one), and then the ticks. An end set with `MinValue` or `MaxValue` ignores
 both its offset and its tick option.
 
-The ticks come from `TAxisScale.NiceAxisRange(Range, Options)`: it picks the nice step for
+The ticks come from `TAxisScale.NiceAxisRange(Range, Options, TargetCount)`, with the
+target count the value axis picks for its length (4.8): it picks the nice step for
 `Range` exactly as `NiceBreaks` does, moves each end the options ask for out to the next
 multiple of that step (`TValueRange.ExtendedToTicks`), and places the breaks at that same
 step. Picking the step again from the widened range could choose a larger one (0..104 picks
@@ -2631,6 +2701,20 @@ read from the `BDS` environment variable, defaulting to
   second row stays inside the chart and is paid for by a shorter plot area; a horizontal
   chart crowded enough to drop labels draws exactly the same calls under `Staggered` as
   under `SingleRow`; and a continuous X axis ignores the setting.
+
+- `Chart4D.ValueAxisLabels.Tests.pas`: the value axis break count and label thinning of 4.5
+  and 4.8. `FittingTargetCount` keeps 5 on a long axis and without a label pitch, gives 3
+  for 0..88.4 on 80 px, keeps two breaks when nothing fits, measures a range widened by
+  `EndOnTick`, and fits the opened range of a single value. Against a `TRecordingCanvas`: an
+  80 px bar chart labels 0 and 50 with two gridlines; a 260 px wide horizontal bar chart of
+  values in the millions labels 0 and 2,000,000; a 640x450 chart keeps its default labels in
+  both orientations; four breaks too close for their labels draw 40 and 80 and keep all four
+  gridlines; five manual breaks label the first and the last; six manual breaks from -60 to
+  40 label -40, 0 and 40; five manual breaks from 20 to 100 whose every third label would be
+  60 alone label 20 and 100 instead; on a 31 px line chart a canvas that measures ink
+  labels 20 and 80 where one that only measures text lines labels 20; and at every plot height from 20 to 160 px and every horizontal
+  chart width from 200 to 420 px, for ordinary, single, all-zero and negative values, the
+  drawn value labels keep the 5 px axis label gap.
 
 - `Chart4D.SegmentLabels.Tests.pas`: the `Pie`/`Donut` segment labels of 4.23, against a
   `TRecordingCanvas`. In the recorded call order every segment label of a pie and of a

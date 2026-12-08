@@ -42,6 +42,7 @@ uses
   Chart4D.HoverBorders.Tests in 'Chart4D.HoverBorders.Tests.pas',
   Chart4D.ValueLabelPlacement.Tests in 'Chart4D.ValueLabelPlacement.Tests.pas',
   Chart4D.CategoryLabels.Tests in 'Chart4D.CategoryLabels.Tests.pas',
+  Chart4D.ValueAxisLabels.Tests in 'Chart4D.ValueAxisLabels.Tests.pas',
   Chart4D.SegmentLabels.Tests in 'Chart4D.SegmentLabels.Tests.pas',
   Chart4D.LegendLabels.Tests in 'Chart4D.LegendLabels.Tests.pas',
   Chart4D.Catalog.Tests in 'Chart4D.Catalog.Tests.pas',

@@ -253,6 +253,13 @@ move an automatic end out to the next break, so the axis starts and ends on a la
 gridline instead of just past or before the data. They apply to the value axis and to a
 continuous X axis, and an end you set with `MinValue` or `MaxValue` ignores them.
 
+The value axis aims for five automatic breaks, fewer when the plot is too low (or, for a
+horizontal bar chart, too narrow) for their labels: it picks the largest count whose labels
+keep 5 pixels between them, but never one that leaves a single break. Breaks that still sit
+too close together, such as manual or logarithmic ones, keep their gridlines and label every
+second, third or later break instead, on round values, and the first and last break where
+the pattern allows.
+
 `Decimals` is `AutomaticDecimals` by default, which keeps up to ten decimals and drops the
 trailing zeros, so `5.0` reads as `5`. Set it to a count and every number that axis
 formats gets exactly that many, padded where the value has fewer: break labels, value

@@ -91,6 +91,21 @@ type
   end;
 
   /// <summary>
+  /// An optional companion of <c>IChartCanvas</c> that measures the ink of a text: how far
+  /// its glyphs reach, without the line spacing <c>MeasureText</c> includes. The renderer
+  /// asks for it with <c>Supports</c> and falls back to <c>MeasureText</c> on a canvas
+  /// that does not implement it.
+  /// </summary>
+  IChartTextInkMeasurer = interface
+    ['{00D6CC5F-9801-4ADF-A59B-AECE6A8C90E1}']
+    /// <summary>
+    /// Returns the height, in pixels, from the top of the highest glyph of <c>Text</c> to
+    /// the bottom of the lowest, in <c>TextStyle</c>, or 0 when the text has no ink.
+    /// </summary>
+    function MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+  end;
+
+  /// <summary>
   /// Turns an anchor point plus a measured text size into the top-left corner the text
   /// box has to be drawn at. The single source of truth for the alignment convention of
   /// <c>IChartCanvas.DrawText</c>, shared by every adapter and by the renderer's label
