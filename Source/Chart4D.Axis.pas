@@ -190,6 +190,7 @@ type
     class function NiceStepFromRaw(const RawStep: Double): Double; static;
     class function NiceFactor(const Normalized: Double): Double; static;
     class function CollectBreaks(const MinValue, MaxValue, Step: Double): TArray<Double>; static;
+    class function BreakSpacing(const AxisRange: TNiceAxisRange; const AxisLength: Single): Single; static;
 
     class function DecimalPattern(const UseThousandSeparator: Boolean; const Decimals: Integer): string; static;
     class function FormatValueWithSettings(const Value: Double; const UseThousandSeparator: Boolean;
@@ -212,7 +213,7 @@ type
     /// aiming for approximately <c>TargetCount</c> breaks.
     /// </summary>
     class function NiceBreaks(const MinValue, MaxValue: Double;
-                              const TargetCount: Integer = 5): TArray<Double>; static;
+                              const TargetCount: Integer = DefaultBreakTargetCount): TArray<Double>; static;
 
     /// <summary>
     /// Returns <c>Range</c>, opened up when degenerate, with the nice breaks
@@ -223,7 +224,19 @@ type
     /// exactly on the moved end.
     /// </summary>
     class function NiceAxisRange(const Range: TValueRange; const Options: TAxisOptions;
-                                 const TargetCount: Integer = 5): TNiceAxisRange; static;
+                                 const TargetCount: Integer = DefaultBreakTargetCount): TNiceAxisRange; static;
+
+    /// <summary>
+    /// Returns the <c>TargetCount</c> to pass to <c>NiceAxisRange</c> for an axis
+    /// <c>AxisLength</c> pixels long whose neighbouring breaks need <c>LabelPitch</c>
+    /// pixels between them, so their labels do not touch: the largest target from
+    /// <c>DefaultBreakTargetCount</c> down whose breaks lie at least that far apart. A
+    /// target that would leave fewer than two breaks is never returned; when no target
+    /// fits, the smallest one that still keeps two breaks is. A <c>LabelPitch</c> of 0 or
+    /// less asks for no spacing and returns <c>DefaultBreakTargetCount</c>.
+    /// </summary>
+    class function FittingTargetCount(const Range: TValueRange; const Options: TAxisOptions;
+                                      const AxisLength, LabelPitch: Single): Integer; static;
 
     /// <summary>
     /// Formats a value using an invariant decimal point, an optional thousand
@@ -529,7 +542,7 @@ begin
 end;
 
 class function TAxisScale.NiceBreaks(const MinValue, MaxValue: Double;
-                                     const TargetCount: Integer = 5): TArray<Double>;
+                                     const TargetCount: Integer = DefaultBreakTargetCount): TArray<Double>;
 begin
   const Range = TValueRange.Create(MinValue, MaxValue).ExpandedIfDegenerate;
 
@@ -538,13 +551,45 @@ begin
 end;
 
 class function TAxisScale.NiceAxisRange(const Range: TValueRange; const Options: TAxisOptions;
-                                        const TargetCount: Integer = 5): TNiceAxisRange;
+                                        const TargetCount: Integer = DefaultBreakTargetCount): TNiceAxisRange;
 begin
   const OpenRange = Range.ExpandedIfDegenerate;
   const Step = NiceStep(OpenRange.Min, OpenRange.Max, TargetCount);
 
   Result.Range := OpenRange.ExtendedToTicks(Step, Options);
   Result.Breaks := CollectBreaks(Result.Range.Min, Result.Range.Max, Step);
+end;
+
+class function TAxisScale.FittingTargetCount(const Range: TValueRange; const Options: TAxisOptions;
+                                             const AxisLength, LabelPitch: Single): Integer;
+begin
+  { One break gives an axis without a scale, so a target that leaves fewer than two is
+    never taken, even when nothing else fits: the renderer then leaves out labels instead. }
+  const MinimumBreakCount = 2;
+
+  Result := DefaultBreakTargetCount;
+  const HasNoPitch = (LabelPitch <= 0);
+  if HasNoPitch then
+    Exit;
+
+  for var TargetCount := DefaultBreakTargetCount downto MinimumBreakCount do
+  begin
+    const Candidate = NiceAxisRange(Range, Options, TargetCount);
+    const KeepsAScale = (Length(Candidate.Breaks) >= MinimumBreakCount);
+    if not KeepsAScale then
+      Exit;
+
+    Result := TargetCount;
+    const BreaksFit = (BreakSpacing(Candidate, AxisLength) >= LabelPitch);
+    if BreaksFit then
+      Exit;
+  end;
+end;
+
+class function TAxisScale.BreakSpacing(const AxisRange: TNiceAxisRange; const AxisLength: Single): Single;
+begin
+  const Step = AxisRange.Breaks[1] - AxisRange.Breaks[0];
+  Result := Step * AxisLength / AxisRange.Range.Span;
 end;
 
 class function TAxisScale.DecimalPattern(const UseThousandSeparator: Boolean; const Decimals: Integer): string;

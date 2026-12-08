@@ -37,6 +37,13 @@ const
   LineHeightSampleText = 'Xg';
 
   /// <summary>
+  /// The number of breaks <c>TAxisScale.NiceBreaks</c> and <c>TAxisScale.NiceAxisRange</c>
+  /// aim for unless told otherwise, and the most the value axis aims for however much room
+  /// it has.
+  /// </summary>
+  DefaultBreakTargetCount = 5;
+
+  /// <summary>
   /// The decimal count that leaves the number of decimals to the formatter: up to ten,
   /// with trailing zeros removed. The default of <c>TAxisOptions.Decimals</c>.
   /// </summary>

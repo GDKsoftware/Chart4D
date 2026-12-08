@@ -138,9 +138,22 @@ type
     /// <summary>Every call recorded so far, in call order.</summary>
     property Calls: TList<TCanvasCall> read FCalls;
   end;
+
+  /// <summary>
+  /// A <c>TRecordingCanvas</c> that also measures the ink of a text, as the VCL and FMX
+  /// canvases do: the height of a digit, 0.72 of the font size, as in Arial.
+  /// </summary>
+  TInkRecordingCanvas = class(TRecordingCanvas, IChartTextInkMeasurer)
+  public
+    /// <summary>Returns 0.72 of the font size, or 0 for an empty text.</summary>
+    function MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+  end;
 {$SCOPEDENUMS OFF}
 
 implementation
+
+uses
+  System.SysUtils;
 
 constructor TRecordingCanvas.Create;
 begin
@@ -299,6 +312,16 @@ begin
     if Call.Text = Text then
       Exit(True);
   end;
+end;
+
+function TInkRecordingCanvas.MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+begin
+  const DigitHeightPerFontSize = 0.72;
+
+  if Text.IsEmpty then
+    Exit(0);
+
+  Result := TextStyle.Size * DigitHeightPerFontSize;
 end;
 
 end.

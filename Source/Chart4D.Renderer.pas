@@ -113,11 +113,21 @@ const
   StaggeredCategoryLabelGapAtReferenceScale = 2;
 
   /// <summary>
-  /// The clear space, in pixels at the reference scale, that two category labels on one row
-  /// keep between them, so neighbouring names never run together into one word. The same
-  /// padding Highcharts keeps between its axis labels.
+  /// The clear space, in pixels at the reference scale, that two neighbouring axis labels
+  /// keep between them: two category labels on one row, so neighbouring names never run
+  /// together into one word, and two value axis labels. The same padding Highcharts keeps
+  /// between its axis labels.
   /// </summary>
-  CategoryLabelGapAtReferenceScale = 5;
+  AxisLabelGapAtReferenceScale = 5;
+
+  /// <summary>
+  /// The axis length and label pitch the value axis is first computed with, before the
+  /// layout knows how long the axis is. A pitch of 0 asks
+  /// <c>TAxisScale.FittingTargetCount</c> for no spacing, so the axis aims for its default
+  /// number of breaks whatever the length.
+  /// </summary>
+  UnknownAxisLength = 0;
+  NoLabelPitch = 0;
 
   /// <summary>
   /// How many rows a staggered category axis lays its labels out on. Two is the whole
@@ -594,7 +604,9 @@ type
   /// Computes the value axis for a plot: the data range, widened by headroom, a forced
   /// zero baseline, logarithmic snapping, or the proportional 0-1 range, depending on the
   /// chart kind and the axis options, and the breaks/labels drawn from that range. Reads
-  /// only the plot; it has no dependency on layout, the canvas, or pixel mapping.
+  /// only the plot; it has no dependency on layout, the canvas, or pixel mapping. The
+  /// length of the axis and the room a label needs, which only the layout knows, come in
+  /// as plain numbers.
   /// </summary>
   TValueAxisEngine = class
   private
@@ -618,7 +630,13 @@ type
     function ComputeLogAxisDataRange: TValueRange;
   public
     constructor Create(const Plot: TChartPlot);
-    function Compute: TValueAxisRange;
+    /// <summary>
+    /// Computes the axis. Automatic linear breaks aim for as many breaks as fit an axis
+    /// <c>AxisLength</c> pixels long with <c>LabelPitch</c> pixels between them
+    /// (<c>TAxisScale.FittingTargetCount</c>); <c>NoLabelPitch</c> keeps the default
+    /// count. Manual, logarithmic and proportional breaks ignore both.
+    /// </summary>
+    function Compute(const AxisLength, LabelPitch: Single): TValueAxisRange;
   end;
 
   /// <summary>
@@ -1239,7 +1257,7 @@ type
     function IsPieOrDonut: Boolean;
     procedure ComputeCircularAnnotationSpace;
 
-    procedure ComputeValueAxis;
+    procedure ComputeValueAxis(const AxisLength, LabelPitch: Single);
     function MapValue(const Value: Double): Single;
 
     procedure ComputeCategoryAxis;
@@ -1267,6 +1285,11 @@ type
     function ComputeLeftInset: Single;
     function ComputeRightInset: Single;
     function ComputeBubbleRadiusInset: Single;
+    procedure FitValueAxisToPlotFrame(const ContentRect: TRectF);
+    function ValueAxisLength: Single;
+    function ValueAxisLabelPitch: Single;
+    function ValueAxisLabelExtent(const LabelText: string): Single;
+    function TextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
     function InsetForLineEndLabels(const PlotFrame: TRectF): TRectF;
     function LineEndLabelRoom(const AtStart: Boolean): Single;
     function LeftEdgeAxisVisible(const IsHorizontal: Boolean): Boolean;
@@ -1289,6 +1312,11 @@ type
 
     procedure DrawAxisLabels;
     procedure DrawValueAxisLabels;
+    function ValueAxisLabelStride: Integer;
+    function ValueAxisLabelsFit(const Stride: Integer): Boolean;
+    function IsValueAxisLabelDrawn(const Index, Stride: Integer): Boolean;
+    function FirstValueBreakNumber: Int64;
+    function ValueAxisLabelsClear(const FirstIndex, SecondIndex: Integer): Boolean;
     procedure DrawValueAxisLabel(const Pixel: Single; const LabelText: string; const TextStyle: TChartTextStyle);
     procedure DrawCategoryAxisLabel(const Pixel: Single; const LabelText: string;
                                     const TextStyle: TChartTextStyle; const Row: Integer);
@@ -1299,7 +1327,7 @@ type
     function IsCategoryAxisStaggered: Boolean;
     function CategoryLabelRowCount: Integer;
     function CategoryLabelRowPitch: Single;
-    function CategoryLabelGap: Single;
+    function AxisLabelGap: Single;
     function CategoryLabelExtent(const Index: Integer): Single;
     procedure DrawDiscreteCategoryLabel(const Placement: TCategoryLabelPlacement;
                                         const TextStyle: TChartTextStyle);
@@ -2034,7 +2062,7 @@ begin
   FPlot := Plot;
 end;
 
-function TValueAxisEngine.Compute: TValueAxisRange;
+function TValueAxisEngine.Compute(const AxisLength, LabelPitch: Single): TValueAxisRange;
 begin
   ValidateSeriesValues;
 
@@ -2059,7 +2087,8 @@ begin
   end
   else
   begin
-    const NiceRange = TAxisScale.NiceAxisRange(FinalRange, FPlot.YAxis);
+    const TargetCount = TAxisScale.FittingTargetCount(FinalRange, FPlot.YAxis, AxisLength, LabelPitch);
+    const NiceRange = TAxisScale.NiceAxisRange(FinalRange, FPlot.YAxis, TargetCount);
     Result.Min := NiceRange.Range.Min;
     Result.Max := NiceRange.Range.Max;
     Result.Breaks := NiceRange.Breaks;
@@ -4382,7 +4411,7 @@ begin
     Exit;
   end;
 
-  ComputeValueAxis;
+  ComputeValueAxis(UnknownAxisLength, NoLabelPitch);
   ComputeCategoryAxis;
   PerformLayout;
   BuildGeometry;
@@ -4566,11 +4595,11 @@ begin
   FValueRange := TValueRange.Create(0, 1);
 end;
 
-procedure TChartRenderJob.ComputeValueAxis;
+procedure TChartRenderJob.ComputeValueAxis(const AxisLength, LabelPitch: Single);
 begin
   const AxisEngine = TValueAxisEngine.Create(FPlot);
   try
-    const Range = AxisEngine.Compute;
+    const Range = AxisEngine.Compute(AxisLength, LabelPitch);
     FValueRange := TValueRange.Create(Range.Min, Range.Max);
     FDataRange := Range.DataRange;
     FValueBreaks := Range.Breaks;
@@ -4671,6 +4700,7 @@ begin
   end;
 
   FPlotFrame := ComputePlotBounds(ContentRect);
+  FitValueAxisToPlotFrame(ContentRect);
   FPlotBounds := InsetForLineEndLabels(FPlotFrame);
 end;
 
@@ -4899,6 +4929,86 @@ begin
 end;
 
 /// <summary>
+/// Computes the value axis again now that the layout knows how long it is, so a short axis
+/// aims for fewer breaks than the default, and lays the plot frame out again for the
+/// labels of those breaks. An axis with room for the default breaks gets exactly the same
+/// breaks, and so the same frame, as before. Nothing changes for a chart without a value
+/// axis or with hidden value labels, whose breaks only place gridlines.
+/// </summary>
+procedure TChartRenderJob.FitValueAxisToPlotFrame(const ContentRect: TRectF);
+begin
+  const HasValueAxisLabels = ((not IsPieOrDonut) and FPlot.YAxis.Visible);
+  if not HasValueAxisLabels then
+    Exit;
+
+  const AxisLength = ValueAxisLength;
+  const LabelPitch = ValueAxisLabelPitch;
+  ComputeValueAxis(AxisLength, LabelPitch);
+  FPlotFrame := ComputePlotBounds(ContentRect);
+end;
+
+function TChartRenderJob.ValueAxisLength: Single;
+begin
+  const IsHorizontal = (FPlot.Orientation = TChartOrientation.Horizontal);
+  if IsHorizontal then
+    Result := FPlotFrame.Width
+  else
+    Result := FPlotFrame.Height;
+end;
+
+/// <summary>
+/// The distance two neighbouring breaks need for their labels to keep
+/// <c>AxisLabelGap</c> between them, whichever two labels they are.
+/// </summary>
+function TChartRenderJob.ValueAxisLabelPitch: Single;
+begin
+  var LargestExtent: Single := 0;
+  for var LabelText in FValueBreakLabels do
+  begin
+    const Extent = ValueAxisLabelExtent(LabelText);
+    LargestExtent := Max(LargestExtent, Extent);
+  end;
+
+  Result := LargestExtent + AxisLabelGap;
+end;
+
+/// <summary>
+/// The room a value axis label takes along the axis: the height of its ink beside a
+/// vertical axis, since the line spacing above and below the digits leaves neighbouring
+/// labels readable, and its width under a horizontal one.
+/// </summary>
+function TChartRenderJob.ValueAxisLabelExtent(const LabelText: string): Single;
+begin
+  const TextStyle = AxisTextStyle;
+  const IsHorizontal = (FPlot.Orientation = TChartOrientation.Horizontal);
+  if not IsHorizontal then
+    Exit(TextInkHeight(LabelText, TextStyle));
+
+  const TextSize = FCanvas.MeasureText(LabelText, TextStyle);
+  Result := TextSize.Width;
+end;
+
+/// <summary>
+/// The height of the glyphs of <c>Text</c>, from a canvas that measures ink
+/// (<c>IChartTextInkMeasurer</c>), or the height of its text line from one that does not
+/// or that finds no ink.
+/// </summary>
+function TChartRenderJob.TextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+begin
+  Result := 0;
+  var InkMeasurer: IChartTextInkMeasurer;
+  if Supports(FCanvas, IChartTextInkMeasurer, InkMeasurer) then
+    Result := InkMeasurer.MeasureTextInkHeight(Text, TextStyle);
+
+  const HasInk = (Result > 0);
+  if HasInk then
+    Exit;
+
+  const TextSize = FCanvas.MeasureText(Text, TextStyle);
+  Result := TextSize.Height;
+end;
+
+/// <summary>
 /// The plot area pulled in from <c>PlotFrame</c> so the first and last value label of a
 /// line can sit before and after it rather than on it. The right edge already keeps half
 /// of the last X-axis label clear, so only what the labels need beyond that is added.
@@ -5088,16 +5198,117 @@ begin
   DrawCategoryAxisLabels;
 end;
 
+/// <summary>
+/// Draws the label of every break, or of every second, third and so on when neighbouring
+/// labels would otherwise come closer than <c>AxisLabelGap</c>. Each break keeps its
+/// gridline either way (<c>DrawGridlines</c>).
+/// </summary>
 procedure TChartRenderJob.DrawValueAxisLabels;
 begin
   if not FPlot.YAxis.Visible then
     Exit;
 
   const TextStyle = AxisTextStyle;
+  const Stride = ValueAxisLabelStride;
   for var Index := 0 to High(FValueBreaks) do
   begin
-    DrawValueAxisLabel(MapValue(FValueBreaks[Index]), FValueBreakLabels[Index], TextStyle);
+    if not IsValueAxisLabelDrawn(Index, Stride) then
+      Continue;
+
+    const Pixel = MapValue(FValueBreaks[Index]);
+    DrawValueAxisLabel(Pixel, FValueBreakLabels[Index], TextStyle);
   end;
+end;
+
+/// <summary>
+/// The smallest stride at which at least two drawn labels keep their distance: 1 draws
+/// every label. When not even the first and last label fit, only the first break keeps one.
+/// </summary>
+function TChartRenderJob.ValueAxisLabelStride: Integer;
+begin
+  const BreakCount = Length(FValueBreaks);
+  for var Stride := 1 to BreakCount - 1 do
+  begin
+    if ValueAxisLabelsFit(Stride) then
+      Exit(Stride);
+  end;
+
+  Result := Max(BreakCount, 1);
+end;
+
+/// <summary>
+/// Whether <c>Stride</c> draws at least two labels and keeps every two neighbours apart. A
+/// single label gives no scale, so a stride that leaves one does not fit, and the search
+/// goes on to the stride that labels the first and last break.
+/// </summary>
+function TChartRenderJob.ValueAxisLabelsFit(const Stride: Integer): Boolean;
+begin
+  const NoLabelDrawn = -1;
+  const MinimumLabelCount = 2;
+
+  var PreviousIndex := NoLabelDrawn;
+  var DrawnCount := 0;
+  for var Index := 0 to High(FValueBreaks) do
+  begin
+    if not IsValueAxisLabelDrawn(Index, Stride) then
+      Continue;
+
+    const HasPrevious = (PreviousIndex <> NoLabelDrawn);
+    if HasPrevious and not ValueAxisLabelsClear(PreviousIndex, Index) then
+      Exit(False);
+
+    PreviousIndex := Index;
+    Inc(DrawnCount);
+  end;
+
+  Result := (DrawnCount >= MinimumLabelCount);
+end;
+
+/// <summary>
+/// Whether the label of break <c>Index</c> is drawn at <c>Stride</c>. A stride that steps
+/// from the first break exactly onto the last counts from the first, so both ends keep
+/// their label; so does a stride past the last break, which leaves only the first. Any
+/// other stride draws the breaks a whole number of strides from zero, so the labels stay
+/// on round values and a zero break keeps its label.
+/// </summary>
+function TChartRenderJob.IsValueAxisLabelDrawn(const Index, Stride: Integer): Boolean;
+begin
+  const LastIndex = High(FValueBreaks);
+  const CountsFromFirstBreak = ((Stride > LastIndex) or (LastIndex mod Stride = 0));
+  if CountsFromFirstBreak then
+    Result := (Index mod Stride = 0)
+  else
+    Result := ((FirstValueBreakNumber + Index) mod Stride = 0);
+end;
+
+/// <summary>
+/// How many steps the first break lies from zero, a step being the distance between the
+/// first two breaks. Automatic breaks are whole multiples of their step, so adding a
+/// break's index gives the multiple that break is.
+/// </summary>
+function TChartRenderJob.FirstValueBreakNumber: Int64;
+begin
+  const HasTwoBreaks = (Length(FValueBreaks) >= 2);
+  if not HasTwoBreaks then
+    Exit(0);
+
+  const Step = FValueBreaks[1] - FValueBreaks[0];
+  if IsZero(Step) then
+    Exit(0);
+
+  Result := Round(FValueBreaks[0] / Step);
+end;
+
+function TChartRenderJob.ValueAxisLabelsClear(const FirstIndex, SecondIndex: Integer): Boolean;
+begin
+  const FirstPixel = MapValue(FValueBreaks[FirstIndex]);
+  const SecondPixel = MapValue(FValueBreaks[SecondIndex]);
+  const Distance = Abs(SecondPixel - FirstPixel);
+  const FirstExtent = ValueAxisLabelExtent(FValueBreakLabels[FirstIndex]);
+  const SecondExtent = ValueAxisLabelExtent(FValueBreakLabels[SecondIndex]);
+  const RequiredDistance = (FirstExtent + SecondExtent) / 2 + AxisLabelGap;
+
+  Result := (Distance >= RequiredDistance);
 end;
 
 /// <summary>
@@ -5195,17 +5406,18 @@ begin
 end;
 
 /// <summary>
-/// The clear space two neighbouring category labels on one row keep between them.
+/// The clear space two neighbouring axis labels keep between them: category labels on one
+/// row, or value axis labels.
 /// </summary>
-function TChartRenderJob.CategoryLabelGap: Single;
+function TChartRenderJob.AxisLabelGap: Single;
 begin
-  Result := CategoryLabelGapAtReferenceScale * FStyle.ScaleFactor;
+  Result := AxisLabelGapAtReferenceScale * FStyle.ScaleFactor;
 end;
 
 /// <summary>
 /// Walks the categories in order and hands each label the first row it fits on, which is
 /// the single-row thinning rule generalized: a label fits an empty row, or one whose last
-/// label is far enough away that the two keep <c>CategoryLabelGap</c> between them. A
+/// label is far enough away that the two keep <c>AxisLabelGap</c> between them. A
 /// label that fits no row is dropped. With one row this is the single-row rule, which
 /// always keeps index 0, since nothing has been placed when index 0 is offered row 0.
 /// </summary>
@@ -5236,7 +5448,7 @@ begin
     begin
       const IsRowEmpty = (LastIndexInRow[Row] = NoLabelPlaced);
       const Distance = (Index - LastIndexInRow[Row]) * FGeometry.CategoryBand;
-      const RequiredDistance = (LastExtentInRow[Row] + Extent) / 2 + CategoryLabelGap;
+      const RequiredDistance = (LastExtentInRow[Row] + Extent) / 2 + AxisLabelGap;
       const Fits = IsRowEmpty or (Distance >= RequiredDistance);
       if not Fits then
         Continue;

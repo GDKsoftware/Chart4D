@@ -62,7 +62,7 @@ type
   /// with antialiasing and pixel-unit fonts enabled on the wrapped
   /// <c>TGPGraphics</c>.
   /// </summary>
-  TGdiPlusChartCanvas = class(TInterfacedObject, IChartCanvas)
+  TGdiPlusChartCanvas = class(TInterfacedObject, IChartCanvas, IChartTextInkMeasurer)
   private const
     MaxTextLayoutExtent: Single = 10000;
 
@@ -109,6 +109,11 @@ type
     function MeasureText(const Text: string; const TextStyle: TChartTextStyle): TSizeF;
     /// <summary>See <see cref="IChartCanvas.DrawImage"/>.</summary>
     procedure DrawImage(const FilePath: string; const Bounds: TRectF);
+    /// <summary>
+    /// See <see cref="IChartTextInkMeasurer.MeasureTextInkHeight"/>. Measures the bounds
+    /// of the glyph outlines GDI+ adds to a path for the text in its drawing font.
+    /// </summary>
+    function MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
   end;
 
   /// <summary>
@@ -569,6 +574,34 @@ end;
 function TGdiPlusChartCanvas.ToGpRect(const Bounds: TRectF): TGPRectF;
 begin
   Result := MakeRect(Bounds.Left, Bounds.Top, Bounds.Width, Bounds.Height);
+end;
+
+function TGdiPlusChartCanvas.MeasureTextInkHeight(const Text: string; const TextStyle: TChartTextStyle): Single;
+begin
+  const Font = CreateFont(TextStyle);
+  try
+    const Family = TGPFontFamily.Create;
+    try
+      Font.GetFamily(Family);
+      const FontStyle = Font.GetStyle;
+      const EmSize = Font.GetSize;
+      const Origin = MakePoint(0.0, 0.0);
+
+      const Path = TGPGraphicsPath.Create;
+      try
+        Path.AddString(Text, Length(Text), Family, FontStyle, EmSize, Origin, nil);
+        var InkBounds: TGPRectF;
+        Path.GetBounds(InkBounds);
+        Result := InkBounds.Height;
+      finally
+        Path.Free;
+      end;
+    finally
+      Family.Free;
+    end;
+  finally
+    Font.Free;
+  end;
 end;
 
 function TGdiPlusChartCanvas.CreateFont(const TextStyle: TChartTextStyle): TGPFont;
