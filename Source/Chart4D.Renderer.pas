@@ -890,6 +890,7 @@ type
     HitMap: TChartHitMap;
     Arrows: TChartArrowPainter;
     LabelClampBounds: TRectF;
+    XPointLabelOptions: TAxisOptions;
   end;
 
   /// <summary>
@@ -911,6 +912,7 @@ type
     FHitMap: TChartHitMap;
     FArrows: TChartArrowPainter;
     FLabelClampBounds: TRectF;
+    FXPointLabelOptions: TAxisOptions;
 
     /// <summary>Starts <c>Part</c> on a canvas that groups its drawing; does nothing on another.</summary>
     procedure BeginPart(const Part: TChartPart);
@@ -920,7 +922,8 @@ type
     function CategoryLabel(const Index: Integer): string;
     /// <summary>
     /// The X value of a continuous-axis point, formatted the way a hit target on that
-    /// point reports it.
+    /// point reports it: as the point's date on a date axis, otherwise as the axis
+    /// formats its numbers.
     /// </summary>
     function ContinuousPointLabel(const XValue: Double): string;
     /// <summary>
@@ -1242,6 +1245,11 @@ type
     FXRange: TValueRange;
     FXBreaks: TArray<Double>;
     FXBreakLabels: TArray<string>;
+    /// <summary>
+    /// The X axis options a continuous-axis point's own label is formatted with: the X
+    /// axis itself, with a date mode resolved for a single point (SPEC.md 4.16).
+    /// </summary>
+    FXPointLabelOptions: TAxisOptions;
     FHitMap: TChartHitMap;
     FGeometry: TChartGeometry;
     FArrows: TChartArrowPainter;
@@ -1272,6 +1280,7 @@ type
     procedure ComputeNiceXAxis(const Range: TValueRange);
     procedure ComputeManualOrDateXAxis(const Range: TValueRange);
     function ComputeXDataRange: TValueRange;
+    function AllXValues: TArray<Double>;
 
     procedure PerformLayout;
     procedure DrawBackground;
@@ -2975,6 +2984,7 @@ begin
   FHitMap := Context.HitMap;
   FArrows := Context.Arrows;
   FLabelClampBounds := Context.LabelClampBounds;
+  FXPointLabelOptions := Context.XPointLabelOptions;
 end;
 
 procedure TChartSeriesRenderer.BeginPart(const Part: TChartPart);
@@ -3022,7 +3032,10 @@ end;
 
 function TChartSeriesRenderer.ContinuousPointLabel(const XValue: Double): string;
 begin
-  Result := TAxisScale.FormatAxisValue(XValue, FPlot.XAxis);
+  if FXPointLabelOptions.IsDateAxis then
+    Result := TAxisScale.FormatDatePoint(XValue, FXPointLabelOptions.DateMode, FXPointLabelOptions.LocaleName)
+  else
+    Result := TAxisScale.FormatAxisValue(XValue, FXPointLabelOptions);
 end;
 
 function TChartSeriesRenderer.AcrossSeriesDirection: TPointF;
@@ -4668,6 +4681,7 @@ begin
   const DataRange = ComputeXDataRange;
   const AutomaticRange = DataRange.WithOffsets(FPlot.XAxis);
   const FinalRange = AutomaticRange.WithOverrides(FPlot.XAxis);
+  FXPointLabelOptions := FPlot.XAxis;
 
   const UsesNiceBreaks = (not FPlot.XAxis.HasManualBreaks) and (not FPlot.XAxis.IsDateAxis);
   if UsesNiceBreaks then
@@ -4694,7 +4708,10 @@ begin
     break span could pick a different granularity near a threshold. See SPEC.md 4.16. }
   var LabelOptions := FPlot.XAxis;
   if FPlot.XAxis.IsDateAxis then
+  begin
     LabelOptions.DateMode := TAxisScale.ResolveDateMode(Range.Min, Range.Max, FPlot.XAxis.DateMode);
+    FXPointLabelOptions.DateMode := TAxisScale.PointDateMode(AllXValues, LabelOptions.DateMode);
+  end;
 
   if FPlot.XAxis.HasManualBreaks then
     FXBreaks := FPlot.XAxis.Breaks
@@ -4707,9 +4724,15 @@ end;
 function TChartRenderJob.ComputeXDataRange: TValueRange;
 begin
   Result := TValueRange.Empty;
+  Result.Extend(AllXValues);
+end;
+
+function TChartRenderJob.AllXValues: TArray<Double>;
+begin
+  Result := [];
   for var CurrentSeries in FPlot.Series do
   begin
-    Result.Extend(TChartGeometry.EffectiveXValues(CurrentSeries));
+    Result := Result + TChartGeometry.EffectiveXValues(CurrentSeries);
   end;
 end;
 
@@ -5656,6 +5679,7 @@ begin
   Context.HitMap := FHitMap;
   Context.Arrows := FArrows;
   Context.LabelClampBounds := MarginBounds;
+  Context.XPointLabelOptions := FXPointLabelOptions;
 
   FSeriesRenderer := TChartSeriesRenderer.CreateFor(Context);
 end;

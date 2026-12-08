@@ -33,6 +33,7 @@ type
   private const
     ViewWidth = 640;
     ViewHeight = 450;
+    LineSeriesName = 'Visitors';
 
   private
     FPlot: TChartPlot;
@@ -60,6 +61,8 @@ type
     function DataPointTarget(const Index: Integer): TChartHitTarget;
     procedure HoverFirstBar;
     procedure HoverBar(const Index: Integer);
+    procedure ShowLineOver(const XValues: TArray<Double>; const DateMode: TAxisDateMode);
+    procedure HoverPoint(const Index: Integer);
 
   public
     [Setup]
@@ -123,6 +126,21 @@ type
     procedure DrawOverlay_ValueAxisFormatting_TooltipReadsTheWayTheAxisDoes;
 
     [Test]
+    procedure DrawOverlay_DateXAxis_TooltipShowsThePointsDate;
+
+    [Test]
+    procedure DrawOverlay_DateXAxisCoarserThanTheData_TooltipKeepsTheDayOfThePoint;
+
+    [Test]
+    procedure DrawOverlay_LocalizedDateXAxis_TooltipFollowsTheAxisLocale;
+
+    [Test]
+    procedure DrawOverlay_NumericContinuousXAxis_TooltipShowsTheFormattedNumber;
+
+    [Test]
+    procedure DrawOverlay_DateModeOnCategoryAxis_TooltipShowsTheCategory;
+
+    [Test]
     procedure DrawOverlay_TooltipFormatSet_DrawsTheFormattedText;
 
     [Test]
@@ -139,6 +157,9 @@ type
 
     [Test]
     procedure OnTooltipText_TextEmptied_DrawsTheHighlightWithoutABox;
+
+    [Test]
+    procedure OnTooltipText_DateXAxis_ReceivesTheDateAndReplacesIt;
 
     [Test]
     procedure Destroy_ReleasesPlotOnChanged;
@@ -166,6 +187,7 @@ implementation
 
 uses
   System.Classes,
+  System.SysUtils,
   System.UITypes,
   Chart4D.Renderer;
 
@@ -279,6 +301,25 @@ begin
   RenderCallCount(ViewWidth, ViewHeight);
   const Target = DataPointTarget(Index);
   FView.MouseMove(Target.Bounds.CenterPoint.X, Target.Bounds.CenterPoint.Y);
+end;
+
+procedure TChartViewTests.ShowLineOver(const XValues: TArray<Double>; const DateMode: TAxisDateMode);
+begin
+  FPlot.Kind := TChartKind.Line;
+  FPlot.ClearSeries;
+  const Series = FPlot.AddSeries(LineSeriesName, [120, 150, 90]);
+  Series.XValues := XValues;
+
+  var AxisOptions := FPlot.XAxis;
+  AxisOptions.DateMode := DateMode;
+  FPlot.XAxis := AxisOptions;
+end;
+
+procedure TChartViewTests.HoverPoint(const Index: Integer);
+begin
+  RenderCallCount(ViewWidth, ViewHeight);
+  const Target = DataPointTarget(Index);
+  FView.MouseMove(Target.Info.AnchorX, Target.Info.AnchorY);
 end;
 
 procedure TChartViewTests.Render_FirstCall_DrawsPlot;
@@ -470,6 +511,78 @@ begin
     'The tooltip must group and round its value exactly as the value axis does');
 end;
 
+procedure TChartViewTests.DrawOverlay_DateXAxis_TooltipShowsThePointsDate;
+begin
+  const FirstDay = EncodeDate(2024, 3, 4);
+  ShowLineOver([FirstDay, FirstDay + 1, FirstDay + 2], TAxisDateMode.Day);
+  HoverPoint(1);
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.IsTrue(Canvas.HasTextEqualTo('5 Mar 2024: 150'),
+    'On a date axis the tooltip must show the point''s date, not the number behind it');
+end;
+
+procedure TChartViewTests.DrawOverlay_DateXAxisCoarserThanTheData_TooltipKeepsTheDayOfThePoint;
+begin
+  { Eighteen months of data resolve Auto to a month axis; a tooltip at that granularity
+    would read "Mar 2024" for every day in March. }
+  ShowLineOver([EncodeDate(2024, 1, 1), EncodeDate(2024, 3, 15), EncodeDate(2025, 6, 30)], TAxisDateMode.Auto);
+  HoverPoint(1);
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.IsTrue(Canvas.HasTextEqualTo('15 Mar 2024: 150'), 'The tooltip must name the day the point is on');
+end;
+
+procedure TChartViewTests.DrawOverlay_LocalizedDateXAxis_TooltipFollowsTheAxisLocale;
+begin
+  const PointDate = EncodeDate(2024, 3, 5);
+  ShowLineOver([PointDate - 1, PointDate, PointDate + 1], TAxisDateMode.Day);
+  var AxisOptions := FPlot.XAxis;
+  AxisOptions.LocaleName := 'de-DE';
+  FPlot.XAxis := AxisOptions;
+  HoverPoint(1);
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  const GermanDate = FormatDateTime('d MMM yyyy', PointDate, TFormatSettings.Create('de-DE'));
+  Assert.IsTrue(Canvas.HasTextEqualTo(GermanDate + ': 150'),
+    'The tooltip date must use the month names of the X axis'' locale');
+end;
+
+procedure TChartViewTests.DrawOverlay_NumericContinuousXAxis_TooltipShowsTheFormattedNumber;
+begin
+  ShowLineOver([1.5, 2.5, 3.5], TAxisDateMode.None);
+  HoverPoint(1);
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.IsTrue(Canvas.HasTextEqualTo('2.5: 150'), 'A numeric X axis keeps the formatted X value');
+end;
+
+procedure TChartViewTests.DrawOverlay_DateModeOnCategoryAxis_TooltipShowsTheCategory;
+begin
+  var AxisOptions := FPlot.XAxis;
+  AxisOptions.DateMode := TAxisDateMode.Auto;
+  FPlot.XAxis := AxisOptions;
+  HoverBar(1);
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  Assert.IsTrue(Canvas.HasTextEqualTo('Belgium: 80.7'), 'DateMode has no effect on a category axis');
+end;
+
 procedure TChartViewTests.DrawOverlay_TooltipFormatSet_DrawsTheFormattedText;
 begin
   FView.TooltipFormat := '{Category} - {Value}';
@@ -561,6 +674,25 @@ begin
   Assert.AreEqual(1, Canvas.CountOfKind(TCanvasCallKind.FillCircle), 'The hovered bar keeps its highlight');
   Assert.AreEqual(0, Canvas.CountOfKind(TCanvasCallKind.FillRect), 'An empty text draws no box');
   Assert.AreEqual(0, Canvas.CountOfKind(TCanvasCallKind.DrawText));
+end;
+
+procedure TChartViewTests.OnTooltipText_DateXAxis_ReceivesTheDateAndReplacesIt;
+begin
+  const FirstDay = EncodeDate(2024, 3, 4);
+  ShowLineOver([FirstDay, FirstDay + 1, FirstDay + 2], TAxisDateMode.Day);
+  FView.OnTooltipText := HandleTooltipTextReplacingIt;
+  FTooltipTextReplacement := 'Tuesday';
+  HoverPoint(1);
+  const Canvas = TRecordingCanvas.Create;
+  const CanvasReference: IChartCanvas = Canvas;
+
+  FView.DrawOverlay(CanvasReference, ViewWidth, ViewHeight);
+
+  const ExpectedDate = '5 Mar 2024';
+  Assert.AreEqual(ExpectedDate, FTooltipTextInfo.CategoryLabel, 'The event must report the point''s date');
+  Assert.AreEqual(LineSeriesName + sLineBreak + ExpectedDate + ': 150', FTooltipTextReceived);
+  Assert.AreEqual(1, Canvas.CountOfKind(TCanvasCallKind.DrawText), 'Only the replacement is drawn');
+  Assert.IsTrue(Canvas.HasTextEqualTo('Tuesday'));
 end;
 
 procedure TChartViewTests.Destroy_ReleasesPlotOnChanged;

@@ -220,6 +220,33 @@ type
 
     [Test]
     procedure FormatDateValue_YearMode_FormatsAsYear;
+
+    [Test]
+    [TestCase('Day adds the year', 'Day,5 Mar 2024')]
+    [TestCase('Month', 'Month,Mar 2024')]
+    [TestCase('Quarter', 'Quarter,Q1 2024')]
+    [TestCase('Year', 'Year,2024')]
+    procedure FormatDatePoint_PerMode_ReadsLikeTheAxisLabelWithTheYearOnADay(const Mode: TAxisDateMode;
+                                                                            const Expected: string);
+
+    [Test]
+    [TestCase('Monthly data on a year axis', '1,Year,Month')]
+    [TestCase('Quarterly data on a year axis', '3,Year,Quarter')]
+    [TestCase('Half-yearly data on a year axis', '6,Year,Quarter')]
+    [TestCase('Yearly data on a year axis', '12,Year,Year')]
+    [TestCase('Monthly data on a day axis', '1,Day,Day')]
+    procedure PointDateMode_PointsMonthsApart_ReturnsTheFinerOfDataAndAxis(const MonthsApart: Integer;
+                                                                          const AxisMode: TAxisDateMode;
+                                                                          const Expected: TAxisDateMode);
+
+    [Test]
+    procedure PointDateMode_DailyDataOnAMonthAxis_ReturnsDay;
+
+    [Test]
+    procedure PointDateMode_ValueWithATimeOfDay_ReturnsDay;
+
+    [Test]
+    procedure PointDateMode_NoValues_ReturnsTheAxisMode;
   end;
 
 implementation
@@ -775,6 +802,50 @@ begin
   const Actual = TAxisScale.FormatDateValue(EncodeDate(2024, 1, 1), TAxisDateMode.Year);
 
   Assert.AreEqual(Expected, Actual);
+end;
+
+procedure TAxisScaleDateModeTests.FormatDatePoint_PerMode_ReadsLikeTheAxisLabelWithTheYearOnADay(
+  const Mode: TAxisDateMode; const Expected: string);
+begin
+  const Actual = TAxisScale.FormatDatePoint(EncodeDate(2024, 3, 5), Mode);
+
+  Assert.AreEqual(Expected, Actual);
+end;
+
+procedure TAxisScaleDateModeTests.PointDateMode_PointsMonthsApart_ReturnsTheFinerOfDataAndAxis(
+  const MonthsApart: Integer; const AxisMode: TAxisDateMode; const Expected: TAxisDateMode);
+begin
+  const FirstDate = EncodeDate(2024, 1, 1);
+  const XValues: TArray<Double> = [FirstDate, IncMonth(FirstDate, MonthsApart), IncMonth(FirstDate, 2 * MonthsApart)];
+
+  const Actual = TAxisScale.PointDateMode(XValues, AxisMode);
+
+  Assert.AreEqual<TAxisDateMode>(Expected, Actual);
+end;
+
+procedure TAxisScaleDateModeTests.PointDateMode_DailyDataOnAMonthAxis_ReturnsDay;
+begin
+  const XValues: TArray<Double> = [EncodeDate(2024, 1, 1), EncodeDate(2024, 3, 15)];
+
+  const Actual = TAxisScale.PointDateMode(XValues, TAxisDateMode.Month);
+
+  Assert.AreEqual<TAxisDateMode>(TAxisDateMode.Day, Actual);
+end;
+
+procedure TAxisScaleDateModeTests.PointDateMode_ValueWithATimeOfDay_ReturnsDay;
+begin
+  const XValues: TArray<Double> = [EncodeDate(2024, 1, 1) + 0.5];
+
+  const Actual = TAxisScale.PointDateMode(XValues, TAxisDateMode.Year);
+
+  Assert.AreEqual<TAxisDateMode>(TAxisDateMode.Day, Actual);
+end;
+
+procedure TAxisScaleDateModeTests.PointDateMode_NoValues_ReturnsTheAxisMode;
+begin
+  const Actual = TAxisScale.PointDateMode([], TAxisDateMode.Quarter);
+
+  Assert.AreEqual<TAxisDateMode>(TAxisDateMode.Quarter, Actual);
 end;
 
 end.
